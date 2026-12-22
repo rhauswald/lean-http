@@ -59,7 +59,7 @@ One line each: what, and why.
 
 ## Deviations
 
-- Section 2 order, keyed addresses: a body routed by a key is read (capped) and parsed before steps 3 and 4, because the key decides which rule applies. Stream routes are unaffected: they are never keyed.
+- Section 2 order, keyed addresses: when no key under an address is open to anyone, the caller is identified first and nobody identified gets 401 before the body is read; then the capped body is read and parsed, and the key's rule decides (403 if refused). When at least one key is open to anyone, the body is read and parsed before steps 3 and 4, because only the key tells whether anybody must be identified. Authenticators are asked at most once per request either way. A refusal before the key is known reaches no after-call hook, since no route or key has been found yet.
 - R6 "mapped is the default for functions of features": a function's body is mapped as soon as the route names its type with `taking(Type.class)`; a route that names none reads no body. Without a type there is nothing to map to.
 - R12 "two routes have the same condition": detected for the same method and template shape (names of parts ignored) and for the same key; routes narrowed by a custom predicate (`when`, `routeWhen`) cannot be compared and are never reported as duplicates.
 - R2 "given the request and the response": the low-level handler gets the request (with body stream and caller) and returns an `Answer` rather than writing into a mutable response; full control over status, headers and a streamed body remains.

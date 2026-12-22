@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static io.github.rhauswald.leanhttp.access.Rule.anyone;
 import static io.github.rhauswald.leanhttp.inmemory.Caller.admins;
+import static io.github.rhauswald.leanhttp.inmemory.Caller.agents;
+import static io.github.rhauswald.leanhttp.inmemory.Fixtures.AGENT_TOKEN;
+import static io.github.rhauswald.leanhttp.inmemory.Fixtures.bearer;
 import static io.github.rhauswald.leanhttp.inmemory.Fixtures.configuration;
 import static io.github.rhauswald.leanhttp.inmemory.Fixtures.serve;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -121,5 +124,39 @@ class R6RequestBodiesTest {
 
         assertEquals(401, server.send(TestRequest.put("/upload").withBodyStream(() -> body)).status());
         assertEquals(0, body.bytesRead());
+    }
+
+    private static InMemoryServer notesByKey(boolean countOpenToAnyone) {
+        return serve(configuration(new Notes())
+                .convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
+                .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
+                .forKey("notes.add").allowedFor(agents()).returning(Integer.class)
+                .calling(Notes.class, (notes, call) -> notes.add(call.body().argument()))
+                .forKey("notes.count").allowedFor(countOpenToAnyone ? anyone() : admins()).returning(Integer.class)
+                .calling(Notes.class, (notes, call) -> notes.count())
+                .endOfAddress());
+    }
+
+    @Test
+    void r6_an_unidentified_caller_to_a_keyed_address_without_open_keys_gets_401_before_its_body_is_read() {
+        InMemoryServer server = notesByKey(false);
+
+        ReceivedAnswer answer = server.send(TestRequest.post("/rpc").withBodyStream(BodyThatMustNotBeRead::new));
+
+        assertEquals(401, answer.status());
+    }
+
+    @Test
+    void r6_a_keyed_address_with_a_key_open_to_anyone_reads_the_body_first_and_checks_each_keys_rule() {
+        InMemoryServer server = notesByKey(true);
+
+        ReceivedAnswer openKey = server.send(TestRequest.post("/rpc").withBody("notes.count\n"));
+        ReceivedAnswer closedKeyByNobody = server.send(TestRequest.post("/rpc").withBody("notes.add\nmilk"));
+        ReceivedAnswer closedKeyByAgent = server.send(TestRequest.post("/rpc")
+                .withHeader("Authorization", bearer(AGENT_TOKEN)).withBody("notes.add\nmilk"));
+
+        assertEquals("0", openKey.bodyText());
+        assertEquals(401, closedKeyByNobody.status());
+        assertEquals("1", closedKeyByAgent.bodyText());
     }
 }

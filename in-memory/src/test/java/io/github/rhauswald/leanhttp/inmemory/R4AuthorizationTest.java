@@ -2,6 +2,8 @@ package io.github.rhauswald.leanhttp.inmemory;
 
 import io.github.rhauswald.leanhttp.Answer;
 import io.github.rhauswald.leanhttp.ConfigurationRefused;
+import io.github.rhauswald.leanhttp.LeanHttp;
+import io.github.rhauswald.leanhttp.access.Identification;
 import io.github.rhauswald.leanhttp.access.CallerNotAllowed;
 import io.github.rhauswald.leanhttp.access.CallerNotIdentified;
 import io.github.rhauswald.leanhttp.access.Rule;
@@ -113,5 +115,35 @@ class R4AuthorizationTest {
 
         assertEquals("Bearer", nobody.header("WWW-Authenticate").orElseThrow());
         assertEquals(404, agent.status());
+    }
+
+    @Test
+    void r4_on_a_keyed_address_without_open_keys_the_caller_is_identified_once_and_each_key_keeps_its_rule() {
+        AtomicInteger authenticatorAsked = new AtomicInteger();
+        ToyConversions conversions = ToyConversions.forTextAndNumbers().reading(RpcMessage.class, RpcMessage::parse);
+        InMemoryServer server = InMemoryServer.serving(LeanHttp.forCallersOfType(Caller.class)
+                .withFeatures(new Notes())
+                .convertingBodiesWith(conversions)
+                .convertingResultsWith(conversions)
+                .identifyingCallersWith(request -> {
+                    authenticatorAsked.incrementAndGet();
+                    return request.header("X-Role").<Identification<Caller>>map(role -> Identification.identified(
+                            role.equals("admin") ? new Caller.Admin("ada") : new Caller.Agent("bot")))
+                            .orElse(Identification.notIdentified());
+                })
+                .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
+                .forKey("notes.count").allowedFor(admins()).returning(Integer.class)
+                .calling(Notes.class, (notes, call) -> notes.count())
+                .endOfAddress()
+                .build());
+
+        ReceivedAnswer agent = server.send(TestRequest.post("/rpc").withHeader("X-Role", "agent")
+                .withBody("notes.count\n"));
+        ReceivedAnswer admin = server.send(TestRequest.post("/rpc").withHeader("X-Role", "admin")
+                .withBody("notes.count\n"));
+
+        assertEquals(403, agent.status());
+        assertEquals("0", admin.bodyText());
+        assertEquals(2, authenticatorAsked.get(), "asked once per request, not again for the key's rule");
     }
 }

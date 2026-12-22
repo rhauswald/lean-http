@@ -40,10 +40,12 @@ final class Processing<I> {
     }
 
     /** What is known about one request while it is processed. */
-    private static final class Progress {
+    private static final class Progress<I> {
         Request request;
         Headers routeHeaders = Headers.none();
         Headers authenticatorHeaders = Headers.none();
+        boolean authenticatorsAsked;
+        Optional<I> caller = Optional.empty();
 
         Progress(Request request) {
             this.request = request;
@@ -51,7 +53,7 @@ final class Processing<I> {
     }
 
     Answer answerTo(ReceivedRequest received) {
-        Progress progress = new Progress(new Request(received.method(), received.rawPath(), received.headers(),
+        Progress<I> progress = new Progress<>(new Request(received.method(), received.rawPath(), received.headers(),
                 PercentDecoding.decodeQuery(received.rawQuery()), received.sender(), Map.of()));
         Answer answer;
         try {
@@ -65,7 +67,7 @@ final class Processing<I> {
                 .withFallbackHeaders(defaultAnswerHeaders), progress.request);
     }
 
-    private Answer routedAnswer(ReceivedRequest received, Progress progress) throws Exception {
+    private Answer routedAnswer(ReceivedRequest received, Progress<I> progress) throws Exception {
         for (RequestCheck check : checks) {
             Optional<Answer> refusal = check.refusalOf(progress.request);
             if (refusal.isPresent()) {
@@ -87,7 +89,11 @@ final class Processing<I> {
         throw new RouteNotFound("No route for " + progress.request);
     }
 
-    private Answer calledByKey(Route.ByKey<I> byKey, InputStream body, Progress progress) throws Exception {
+    /** Unless a key is open to anyone, nobody identified is refused before the body is read. */
+    private Answer calledByKey(Route.ByKey<I> byKey, InputStream body, Progress<I> progress) throws Exception {
+        if (!byKey.anyKeyOpenToAnyone() && identified(progress).isEmpty()) {
+            throw new CallerNotIdentified(byKey.route() + " needs an identified caller");
+        }
         Request request = progress.request;
         String text = CappedBodyReading.readText(body, bodyCapInBytes, request);
         Object message = byKey.conversion().convertBody(text, request.header("Content-Type"), byKey.messageType());
@@ -102,7 +108,7 @@ final class Processing<I> {
         return called(endpoint, body, Optional.of(message), progress);
     }
 
-    private Answer called(Endpoint<I> endpoint, InputStream body, Optional<Object> parsedMessage, Progress progress)
+    private Answer called(Endpoint<I> endpoint, InputStream body, Optional<Object> parsedMessage, Progress<I> progress)
             throws Exception {
         progress.routeHeaders = endpoint.answerHeaders();
         Request request = progress.request;
@@ -149,12 +155,18 @@ final class Processing<I> {
         return answer;
     }
 
-    private Optional<I> identified(Progress progress) throws Exception {
+    /** Asks the authenticators once per request; the first identity wins. */
+    private Optional<I> identified(Progress<I> progress) throws Exception {
+        if (progress.authenticatorsAsked) {
+            return progress.caller;
+        }
+        progress.authenticatorsAsked = true;
         for (Authenticator<I> authenticator : authenticators) {
             Identification<I> identification = authenticator.identify(progress.request);
             if (identification instanceof Identification.Identified<I>(I caller, Headers addedToAnswer)) {
                 progress.authenticatorHeaders = addedToAnswer;
-                return Optional.of(caller);
+                progress.caller = Optional.of(caller);
+                return progress.caller;
             }
         }
         return Optional.empty();

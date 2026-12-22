@@ -24,6 +24,10 @@ record Route<I>(Optional<String> method,
                     BodyToArgument conversion,
                     KeyOfMessage<Object> keyOf,
                     Map<String, Endpoint<I>> endpointsByKey) implements Destination<I> {
+
+        boolean anyKeyOpenToAnyone() {
+            return endpointsByKey.values().stream().anyMatch(endpoint -> endpoint.rule().isOpenToAnyone());
+        }
     }
 
     /** The request with its named path parts, if this route's condition holds. */
