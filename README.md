@@ -20,6 +20,36 @@ an independent, much smaller project written from scratch; it shares no code wit
 
 Java 25. No reflection is needed for ordinary use, so it runs on the module path without `opens`.
 
+## Using it
+
+Releases are published as a plain Maven repository that needs no login:
+
+```xml
+<repositories>
+    <repository>
+        <id>lean-http</id>
+        <url>https://raw.githubusercontent.com/rhauswald/lean-http/maven-repository</url>
+    </repository>
+</repositories>
+
+<dependencies>
+    <dependency>
+        <groupId>io.github.rhauswald.leanhttp</groupId>
+        <artifactId>lean-http-jdk-http-server</artifactId>
+        <version>0.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>io.github.rhauswald.leanhttp</groupId>
+        <artifactId>lean-http-in-memory</artifactId>
+        <version>0.1.0</version>
+        <scope>test</scope>
+    </dependency>
+</dependencies>
+```
+
+`lean-http-jdk-http-server` brings `lean-http-core` along; an application with a server of its own depends on
+`lean-http-core` alone.
+
 ## Example
 
 Two features (`Notes`, `Documents`), an admin and an agent role, one route by path, one address routed by a key in

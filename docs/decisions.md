@@ -50,6 +50,14 @@ One line each: what, and why.
 - `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
 - `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.
 
+## Releases
+
+- A tag `v<version>` releases: the workflow sets the version with `versions:set` (pinned `versions-maven-plugin`) rather than CI-friendly `${revision}`. Why: the deployed poms then carry plain versions without a flatten plugin.
+- Releases go to branch `maven-repository` as a plain Maven repository, read through `raw.githubusercontent.com`. Why: GitHub's package registry needs a login even for public packages.
+- Before deploying, the workflow copies the branch's files into `target/maven-repository`. Why: Maven then merges the new version into each `maven-metadata.xml` instead of listing only the new one.
+- A version already on the branch stops the release, and releases run one at a time (`concurrency`). Why: a published version never changes.
+- Each module publishes its jar and a sources jar; no test jars. Why: what a user of the library needs.
+
 ## Tests
 
 - The 512 MB test runs in a Surefire execution of its own with `-Xmx32m` and asserts the cap is in force; in memory, a stream route is shown to receive the very same, unread `InputStream`. Why: a heap bound is a reliable, fast proof that nothing is buffered; identity proves "untouched".

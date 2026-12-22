@@ -1,0 +1,68 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maven-repository
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH_DIR: ${{ runner.temp }}/maven-repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Take the version from the tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Check out branch maven-repository, or start it
+        run: |
+          if git ls-remote --exit-code --heads origin maven-repository > /dev/null; then
+            git fetch --depth 1 origin maven-repository
+            git worktree add --detach "$BRANCH_DIR" FETCH_HEAD
+          else
+            git worktree add --orphan -b maven-repository "$BRANCH_DIR"
+          fi
+
+      - name: Refuse to overwrite a released version
+        run: |
+          if [ -e "$BRANCH_DIR/io/github/rhauswald/leanhttp/lean-http/$VERSION" ]; then
+            echo "::error::Version $VERSION is already on branch maven-repository"
+            exit 1
+          fi
+
+      - name: Set the project version
+        run: ./mvnw -B versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+
+      # The released files are copied in first, so that Maven merges the new version into maven-metadata.xml
+      # instead of replacing the list of versions.
+      - name: Build, test and deploy into target/maven-repository
+        run: |
+          mkdir -p target/maven-repository
+          if [ -d "$BRANCH_DIR/io" ]; then
+            cp -R "$BRANCH_DIR/io" target/maven-repository/
+          fi
+          ./mvnw -B deploy -DaltDeploymentRepository=release::file:target/maven-repository
+
+      - name: Publish on branch maven-repository
+        run: |
+          cp -R target/maven-repository/. "$BRANCH_DIR/"
+          cd "$BRANCH_DIR"
+          git add --all
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --message "Release $VERSION"
+          git push origin HEAD:maven-repository
