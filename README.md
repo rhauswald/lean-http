@@ -45,11 +45,11 @@ public static LeanHttp<Caller> configured(Notes notes, Documents documents, Map<
             .calling(Notes.class, (theNotes, call) -> theNotes.find(call.pathPart("number")))
 
             .post("/rpc").routedByKey(RpcCall.class, RpcCall::function)
-            .key("notes.add").allowedFor(agents().or(admins()))
+            .forKey("notes.add").allowedFor(agents().or(admins()))
             .returning(Integer.class)
             .calling(Notes.class, (theNotes, call) -> theNotes.add(call.body().argument(),
                     call.caller().orElseThrow().name()))
-            .key("notes.count").allowedFor(anyIdentifiedCaller())
+            .forKey("notes.count").allowedFor(anyIdentifiedCaller())
             .returning(Integer.class)
             .calling(Notes.class, (theNotes, call) -> theNotes.count())
             .endOfAddress()

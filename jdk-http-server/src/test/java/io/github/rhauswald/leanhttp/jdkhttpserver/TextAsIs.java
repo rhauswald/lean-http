@@ -12,7 +12,7 @@ final class TextAsIs implements BodyToArgument {
     }
 
     @Override
-    public <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType) {
+    public <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType) {
         return argumentType.cast(bodyText);
     }
 }

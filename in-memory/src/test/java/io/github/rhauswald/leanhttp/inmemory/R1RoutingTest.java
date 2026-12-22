@@ -94,9 +94,9 @@ class R1RoutingTest {
         InMemoryServer server = serve(configuration(notes)
                 .convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
                 .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
-                .key("notes.add").allowedFor(agents()).returning(Integer.class)
+                .forKey("notes.add").allowedFor(agents()).returning(Integer.class)
                 .calling(Notes.class, (theNotes, call) -> theNotes.add(call.body().argument()))
-                .key("notes.count").allowedFor(admins()).returning(Integer.class)
+                .forKey("notes.count").allowedFor(admins()).returning(Integer.class)
                 .calling(Notes.class, (theNotes, call) -> theNotes.count())
                 .endOfAddress());
         int parsedBefore = RpcMessage.PARSED.get();
@@ -122,7 +122,8 @@ class R1RoutingTest {
         InMemoryServer server = serve(configuration(new Notes())
                 .convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
                 .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
-                .key("ping").allowedFor(anyone()).returning(String.class).calling(Notes.class, (notes, call) -> "pong")
+                .forKey("ping").allowedFor(anyone()).returning(String.class)
+                        .calling(Notes.class, (notes, call) -> "pong")
                 .endOfAddress());
 
         assertEquals(400, server.send(TestRequest.post("/rpc").withBody("no newline")).status());
@@ -146,8 +147,8 @@ class R1RoutingTest {
         ConfigurationRefused refused = assertThrows(ConfigurationRefused.class, () -> configuration(new Notes())
                 .convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
                 .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
-                .key("ping").allowedFor(anyone()).returning(String.class).calling(Notes.class, (notes, call) -> "a")
-                .key("ping").allowedFor(anyone()).returning(String.class).calling(Notes.class, (notes, call) -> "b")
+                .forKey("ping").allowedFor(anyone()).returning(String.class).calling(Notes.class, (notes, call) -> "a")
+                .forKey("ping").allowedFor(anyone()).returning(String.class).calling(Notes.class, (notes, call) -> "b")
                 .endOfAddress()
                 .build());
 

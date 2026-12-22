@@ -9,5 +9,5 @@ import io.github.rhauswald.leanhttp.Answer;
  */
 @FunctionalInterface
 public interface RequestProcessor {
-    Answer answer(ReceivedRequest request);
+    Answer answerTo(ReceivedRequest request);
 }

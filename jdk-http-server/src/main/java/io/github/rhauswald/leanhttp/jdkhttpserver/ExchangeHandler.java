@@ -30,7 +30,7 @@ final class ExchangeHandler implements HttpHandler {
     @Override
     public void handle(HttpExchange exchange) {
         try (exchange) {
-            Answer answer = application.answer(received(exchange));
+            Answer answer = application.answerTo(received(exchange));
             answer.headers().forEach((name, values) -> {
                 if (!HEADERS_THE_SERVER_SETS.contains(name.toLowerCase(Locale.ROOT))) {
                     exchange.getResponseHeaders().put(name, values);

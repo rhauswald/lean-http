@@ -8,5 +8,5 @@ public interface BodyToArgument {
     /** Asked when the configuration is built, for every argument type a route takes. */
     boolean canConvertTo(Class<?> argumentType);
 
-    <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType) throws BodyNotUnderstood;
+    <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType) throws BodyNotUnderstood;
 }

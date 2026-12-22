@@ -25,7 +25,7 @@ class R12ChecksWhenBuiltTest {
         var configuration = configuration(new Notes());
         configuration.post("/orders");
         configuration.convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
-                .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function).key("ping");
+                .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function).forKey("ping");
 
         ConfigurationRefused refused = assertThrows(ConfigurationRefused.class, configuration::build);
 

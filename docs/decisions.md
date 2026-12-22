@@ -45,7 +45,7 @@ One line each: what, and why.
 
 ## Servers
 
-- The server interface is `RequestProcessor.answer(ReceivedRequest) → Answer`; the server sends status and headers and calls `answer.body().writeTo(out)`. Why: an adapter of one's own is about twenty lines (`R11ServersTest` has one).
+- The server interface is `RequestProcessor.answerTo(ReceivedRequest) → Answer`; the server sends status and headers and calls `answer.body().writeTo(out)`. Why: an adapter of one's own is about twenty lines (`R11ServersTest` has one).
 - The JDK adapter runs one virtual thread per request, ignores `Content-Length`/`Transfer-Encoding` set by the application (it decides them from the body), sends no body for `HEAD`, 1xx, 204 and 304, and `close()` stops at once. Why: correctness of framing belongs to the server.
 - `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
 - `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.

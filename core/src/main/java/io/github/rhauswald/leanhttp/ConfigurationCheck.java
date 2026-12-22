@@ -84,7 +84,7 @@ final class ConfigurationCheck<I> {
     }
 
     private static <I> Endpoint.Invocation<I> handlerInvocation(LowLevelHandler<I> handler) {
-        return (request, body, parsedMessage, caller) -> () -> handler.answer(
+        return (request, body, parsedMessage, caller) -> () -> handler.answerTo(
                 new LowLevelRequestValues<>(request, body, caller));
     }
 
@@ -165,7 +165,7 @@ final class ConfigurationCheck<I> {
                 case NONE -> NoBody.NO_BODY;
                 case STREAM -> body;
                 case PARSED_MESSAGE -> parsedMessage.orElseThrow();
-                case MAPPED -> Objects.requireNonNull(bodyConversion.orElseThrow().convert(
+                case MAPPED -> Objects.requireNonNull(bodyConversion.orElseThrow().convertBody(
                         CappedBodyReading.readText(body, bodyCapInBytes, request),
                         request.header("Content-Type"), draft.argumentType), "body conversion returned null");
             };
@@ -185,7 +185,7 @@ final class ConfigurationCheck<I> {
             if (draft.resultMode == EndpointDraft.ResultMode.STREAM) {
                 return Answer.status(200).withStream((StreamedBody) result);
             }
-            TextBody text = resultConversion.orElseThrow().convert(result);
+            TextBody text = resultConversion.orElseThrow().convertResult(result);
             return Answer.status(200).withText(text.contentType(), text.text());
         }
     }

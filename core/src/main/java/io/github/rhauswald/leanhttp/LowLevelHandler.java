@@ -6,5 +6,5 @@ package io.github.rhauswald.leanhttp;
  */
 @FunctionalInterface
 public interface LowLevelHandler<I> {
-    Answer answer(LowLevelRequest<I> request) throws Exception;
+    Answer answerTo(LowLevelRequest<I> request) throws Exception;
 }

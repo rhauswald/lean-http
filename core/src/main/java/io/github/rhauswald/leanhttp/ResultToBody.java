@@ -6,5 +6,5 @@ public interface ResultToBody {
     /** Asked when the configuration is built, for every result type a route returns. */
     boolean canConvertFrom(Class<?> resultType);
 
-    TextBody convert(Object result) throws Exception;
+    TextBody convertResult(Object result) throws Exception;
 }

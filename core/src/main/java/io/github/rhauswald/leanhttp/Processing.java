@@ -50,7 +50,7 @@ final class Processing<I> {
         }
     }
 
-    Answer answer(ReceivedRequest received) {
+    Answer answerTo(ReceivedRequest received) {
         Progress progress = new Progress(new Request(received.method(), received.rawPath(), received.headers(),
                 PercentDecoding.decodeQuery(received.rawQuery()), received.sender(), Map.of()));
         Answer answer;
@@ -90,7 +90,7 @@ final class Processing<I> {
     private Answer calledByKey(Route.ByKey<I> byKey, InputStream body, Progress progress) throws Exception {
         Request request = progress.request;
         String text = CappedBodyReading.readText(body, bodyCapInBytes, request);
-        Object message = byKey.conversion().convert(text, request.header("Content-Type"), byKey.messageType());
+        Object message = byKey.conversion().convertBody(text, request.header("Content-Type"), byKey.messageType());
         if (message == null) {
             throw new BodyNotUnderstood("The body conversion of " + byKey.route() + " returned null");
         }
@@ -167,7 +167,7 @@ final class Processing<I> {
             try {
                 observer.afterCall(record);
             } catch (Exception exception) {
-                failureReporter.report(new Failure(request, exception, Failure.Kind.IN_FRAMEWORK_HOOK));
+                failureReporter.report(new Failure(request, exception, Failure.Kind.IN_MAPPER_OR_OBSERVER));
             }
         }
     }
@@ -185,7 +185,7 @@ final class Processing<I> {
         try {
             return mapper.answerFor(exception, request);
         } catch (Exception mapperFailure) {
-            failureReporter.report(new Failure(request, mapperFailure, Failure.Kind.IN_FRAMEWORK_HOOK));
+            failureReporter.report(new Failure(request, mapperFailure, Failure.Kind.IN_MAPPER_OR_OBSERVER));
             return Answer.status(500);
         }
     }

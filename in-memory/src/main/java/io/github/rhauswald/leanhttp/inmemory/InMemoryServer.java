@@ -44,7 +44,7 @@ public final class InMemoryServer {
 
     private ReceivedAnswer send(TestRequest request, OutputStream sink, ByteArrayOutputStream kept) {
         try (InputStream body = request.openBody()) {
-            Answer answer = application.answer(new ReceivedRequest(request.method(), request.rawPath(),
+            Answer answer = application.answerTo(new ReceivedRequest(request.method(), request.rawPath(),
                     request.rawQuery(), request.headers(), body, request.sender()));
             Optional<IOException> writeFailure = Optional.empty();
             try {

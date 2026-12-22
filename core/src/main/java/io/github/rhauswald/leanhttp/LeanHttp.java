@@ -22,7 +22,7 @@ public final class LeanHttp<I> implements RequestProcessor {
     }
 
     @Override
-    public Answer answer(ReceivedRequest request) {
-        return processing.answer(request);
+    public Answer answerTo(ReceivedRequest request) {
+        return processing.answerTo(request);
     }
 }

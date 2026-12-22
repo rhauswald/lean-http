@@ -44,7 +44,7 @@ final class ToyConversions implements BodyToArgument, ResultToBody {
     }
 
     @Override
-    public <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType)
+    public <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType)
             throws BodyNotUnderstood {
         try {
             return argumentType.cast(readers.get(argumentType).apply(bodyText));
@@ -59,7 +59,7 @@ final class ToyConversions implements BodyToArgument, ResultToBody {
     }
 
     @Override
-    public TextBody convert(Object result) {
+    public TextBody convertResult(Object result) {
         return new TextBody("text/plain; charset=utf-8", writers.get(result.getClass()).apply(result));
     }
 }

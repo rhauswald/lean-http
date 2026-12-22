@@ -39,8 +39,8 @@ class FiveHundredTwelveMegabytesUnderA32MegabyteHeapTest {
                 .put("/uploads").allowedFor(anyone()).takingStream().returning(Long.class)
                 .calling(Transfers.class, (transfers, call) -> transfers.count(call.body()))
                 .get("/downloads").allowedFor(anyone()).returningStream()
-                .calling(Transfers.class, (transfers, call) -> StreamedBody.ofLength(FIVE_HUNDRED_TWELVE_MEGABYTES,
-                        "application/octet-stream",
+                .calling(Transfers.class, (transfers, call) -> StreamedBody.ofLength(
+                        "application/octet-stream", FIVE_HUNDRED_TWELVE_MEGABYTES,
                         out -> transfers.writeGenerated(FIVE_HUNDRED_TWELVE_MEGABYTES, out)))
                 .build(), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
     }

@@ -85,8 +85,8 @@ class JdkHttpServerTest {
     void r7_a_download_streams_with_a_known_length_and_chunked_with_an_unknown_one() throws IOException {
         start(configuration()
                 .get("/downloads/known").allowedFor(anyone()).returningStream()
-                .calling(Transfers.class, (transfers, call) -> StreamedBody.ofLength(SIXTEEN_MEGABYTES,
-                        "application/octet-stream", out -> transfers.writeGenerated(SIXTEEN_MEGABYTES, out)))
+                .calling(Transfers.class, (transfers, call) -> StreamedBody.ofLength("application/octet-stream",
+                        SIXTEEN_MEGABYTES, out -> transfers.writeGenerated(SIXTEEN_MEGABYTES, out)))
                 .get("/downloads/unknown").allowedFor(anyone()).returningStream()
                 .calling(Transfers.class, (transfers, call) -> StreamedBody.ofUnknownLength(
                         "application/octet-stream", out -> transfers.writeGenerated(SIXTEEN_MEGABYTES + 5, out))));

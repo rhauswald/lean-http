@@ -11,6 +11,6 @@ public record Failure(Request request, Throwable exception, Kind kind) {
         /** A streamed answer could not be written completely, for example because the client broke off. */
         WHILE_WRITING_ANSWER,
         /** A mapper or an after-call hook threw. */
-        IN_FRAMEWORK_HOOK
+        IN_MAPPER_OR_OBSERVER
     }
 }

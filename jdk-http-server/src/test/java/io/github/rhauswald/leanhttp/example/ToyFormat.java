@@ -22,7 +22,7 @@ public final class ToyFormat implements BodyToArgument, ResultToBody {
     }
 
     @Override
-    public <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType)
+    public <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType)
             throws BodyNotUnderstood {
         Map<String, String> fields = new HashMap<>();
         for (String line : bodyText.split("\n")) {
@@ -43,7 +43,7 @@ public final class ToyFormat implements BodyToArgument, ResultToBody {
     }
 
     @Override
-    public TextBody convert(Object result) {
+    public TextBody convertResult(Object result) {
         if (result instanceof Notes.Note(int number, String text, String author)) {
             return new TextBody(CONTENT_TYPE, "number: " + number + "\ntext: " + text + "\nauthor: " + author);
         }

@@ -32,7 +32,7 @@ class R7AnswersTest {
     void r7_a_function_writes_its_answer_as_a_stream_of_known_or_unknown_length() {
         InMemoryServer server = serve(configuration(new Notes())
                 .get("/known").allowedFor(anyone()).returningStream()
-                .calling(Notes.class, (notes, call) -> StreamedBody.ofLength(5, "application/octet-stream",
+                .calling(Notes.class, (notes, call) -> StreamedBody.ofLength("application/octet-stream", 5,
                         out -> out.write("12345".getBytes())))
                 .get("/unknown").allowedFor(anyone()).returningStream()
                 .calling(Notes.class, (notes, call) -> StreamedBody.ofUnknownLength("text/csv", out -> {

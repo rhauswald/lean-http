@@ -93,7 +93,7 @@ class R9HooksAroundACallTest {
                 .observingCallsWith(history)
                 .convertingBodiesWith(new ToyConversions().reading(RpcMessage.class, RpcMessage::parse))
                 .post("/rpc").routedByKey(RpcMessage.class, RpcMessage::function)
-                .key("fail").allowedFor(anyone()).returning(Integer.class).calling(Notes.class, (n, c) -> {
+                .forKey("fail").allowedFor(anyone()).returning(Integer.class).calling(Notes.class, (n, c) -> {
                     throw thrown;
                 })
                 .endOfAddress());
@@ -160,6 +160,6 @@ class R9HooksAroundACallTest {
                 .get("/notes").allowedFor(anyone()).returning(Integer.class).calling(Notes.class, (n, c) -> 5));
 
         assertEquals("5", server.send(TestRequest.get("/notes")).bodyText());
-        assertEquals(Failure.Kind.IN_FRAMEWORK_HOOK, reported.getFirst().kind());
+        assertEquals(Failure.Kind.IN_MAPPER_OR_OBSERVER, reported.getFirst().kind());
     }
 }

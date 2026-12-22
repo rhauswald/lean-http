@@ -81,7 +81,7 @@ class R10ExtensionPointsTest {
             }
 
             @Override
-            public <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType) {
+            public <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType) {
                 seen.add(bodyText + "|" + contentType.orElse("-") + "|" + argumentType.getSimpleName());
                 return argumentType.cast(new StringBuilder(bodyText));
             }
@@ -107,7 +107,7 @@ class R10ExtensionPointsTest {
             }
 
             @Override
-            public TextBody convert(Object result) {
+            public TextBody convertResult(Object result) {
                 return new TextBody("text/x-bracketed", "[" + result + "]");
             }
         };
@@ -132,7 +132,7 @@ class R10ExtensionPointsTest {
             }
 
             @Override
-            public <A> A convert(String bodyText, Optional<String> contentType, Class<A> argumentType)
+            public <A> A convertBody(String bodyText, Optional<String> contentType, Class<A> argumentType)
                     throws BodyNotUnderstood {
                 if (!bodyText.startsWith("n:")) {
                     throw new BodyNotUnderstood("not a legacy number");
@@ -147,7 +147,7 @@ class R10ExtensionPointsTest {
             }
 
             @Override
-            public TextBody convert(Object result) {
+            public TextBody convertResult(Object result) {
                 return new TextBody("text/x-legacy", "n:" + result);
             }
         };

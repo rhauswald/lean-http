@@ -15,7 +15,7 @@ public interface FailureReporter {
         System.Logger logger = System.getLogger("io.github.rhauswald.leanhttp");
         return failure -> {
             Level level = switch (failure.kind()) {
-                case ANSWERED_BY_DEFAULT, IN_FRAMEWORK_HOOK -> Level.ERROR;
+                case ANSWERED_BY_DEFAULT, IN_MAPPER_OR_OBSERVER -> Level.ERROR;
                 case WHILE_WRITING_ANSWER -> Level.INFO;
                 case ANSWERED_BY_ITS_MAPPER -> Level.DEBUG;
             };

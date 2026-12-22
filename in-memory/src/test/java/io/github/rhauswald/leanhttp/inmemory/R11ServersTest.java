@@ -33,7 +33,7 @@ class R11ServersTest {
                     question < 0 ? target : target.substring(0, question),
                     question < 0 ? "" : target.substring(question + 1),
                     Headers.none(), new ByteArrayInputStream(body), sender);
-            Answer answer = application.answer(request);
+            Answer answer = application.answerTo(request);
             ByteArrayOutputStream answerBody = new ByteArrayOutputStream();
             answer.body().writeTo(answerBody);
             return answer.status() + " " + answerBody.toString(StandardCharsets.UTF_8);

@@ -58,7 +58,7 @@ final class RouteStartStage<I> implements RouteStart<I> {
         }
 
         @Override
-        public KeyedRouteStart<M, I> key(String key) {
+        public KeyedRouteStart<M, I> forKey(String key) {
             Objects.requireNonNull(key, "key");
             EndpointDraft<I> endpoint = new EndpointDraft<>(draft.name(), Optional.of(key));
             endpoint.bodyMode = EndpointDraft.BodyMode.PARSED_MESSAGE;

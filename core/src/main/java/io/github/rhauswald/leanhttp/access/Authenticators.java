@@ -37,7 +37,7 @@ public final class Authenticators {
             if (value.isEmpty()) {
                 return Identification.notIdentified();
             }
-            Optional<I> caller = lookup.callerFor(value.get());
+            Optional<I> caller = lookup.findCaller(value.get());
             return caller.<Identification<I>>map(Identification::identified).orElseGet(Identification::notIdentified);
         };
     }

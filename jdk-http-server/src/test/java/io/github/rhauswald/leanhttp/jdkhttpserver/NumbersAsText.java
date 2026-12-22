@@ -11,7 +11,7 @@ final class NumbersAsText implements ResultToBody {
     }
 
     @Override
-    public TextBody convert(Object result) {
+    public TextBody convertResult(Object result) {
         return new TextBody("text/plain; charset=utf-8", String.valueOf(result));
     }
 }
