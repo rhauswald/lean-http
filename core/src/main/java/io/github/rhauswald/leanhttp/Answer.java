@@ -14,10 +14,6 @@ public record Answer(int status, Headers headers, AnswerBody body) {
         return new Answer(status, headers.replacing(name, value), body);
     }
 
-    public Answer withHeaders(Headers moreHeaders) {
-        return new Answer(status, moreHeaders.withFallback(headers), body);
-    }
-
     /** This answer, plus every header of {@code fallback} it does not set itself. */
     public Answer withFallbackHeaders(Headers fallback) {
         return new Answer(status, headers.withFallback(fallback), body);
