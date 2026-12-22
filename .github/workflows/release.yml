@@ -16,7 +16,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      BRANCH_DIR: ${{ runner.temp }}/maven-repository
+      # The runner context is not available here; github.workspace is.
+      BRANCH_DIR: ${{ github.workspace }}/../maven-repository
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
