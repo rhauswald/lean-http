@@ -1,0 +1,66 @@
+# Decisions
+
+One line each: what, and why.
+
+## Shape
+
+- Three Maven and Java modules (`core`, `in-memory`, `jdk-http-server`); `core` exports `leanhttp` (configuration, call model, answers), `leanhttp.access` (authenticators, rules) and `leanhttp.server` (the server interface); `leanhttp.internal` is not exported. Why: a reader finds "who may" and "what a server fills" in a package each.
+- The requirement tests (R1–R12, section 2) live in the test sources of `in-memory`, the README example and the socket tests in those of `jdk-http-server`. Why: `core` cannot depend on `in-memory` (Maven refuses the cycle), and the example also starts the JDK server.
+- No reflection anywhere: `Class` tokens serve only as keys, for `isInstance`/`cast`, for walking an exception's superclasses, and for names in messages. Why: goal 5, and it runs on the module path without `opens` (the tests run there).
+
+## Configuration (R13)
+
+- A staged fluent builder: `get(template)` → `allowedFor(rule)` → optionally `taking(...)`/`takingStream()` and `returning(...)`/`returningStream()` → `calling(...)`, `callingWithoutResult(...)` or `handledBy(...)`. Why: a registration reads as one sentence, and the types offer no way to answer a route before its rule is stated.
+- A route started and never finished (`configuration.get("/x");`) is remembered and refuses the build. Why: the type system cannot catch a discarded stage.
+- The identity type is a type parameter (`LeanHttp<I>`, `Rule<I>`, `Authenticator<I>`); `LeanHttp.forCallersOfType(Caller.class)` only fixes it. Why: rules and functions see the application's own type without casts; several kinds of callers are one sealed interface.
+- A function of a feature is `(feature, call) -> result`, where `Call<B, I>` holds the body as its argument type, path parts, query parameters and the caller. Why: one shape covers every combination without overloads that implicit lambdas make ambiguous; the feature method itself stays HTTP-free and the lambda is the adapter.
+- A route states its result type with `returning(Type.class)`. Why: without reflection a lambda does not reveal it, and R12 must check the result conversion at build time.
+- `NoBody.NO_BODY` and `NoResult` instead of `null` or `Void`. Why: no nulls across the public API; a route that has not said `returning(...)` can only `callingWithoutResult`.
+- `including(part)` applies a `Consumer<Configuration<I>>`. Why: a team keeps its registrations in its own class (goal 3) without a shared chain.
+- `withFeatures(objects...)` provides each object for every type it is an instance of; several providers and several conversions may be registered, the first that can answer wins, and the choice is made once at build time. Why: R10 without a container; checks and processing agree.
+- No ready-made conversions or request checks ship with the core. Why: R10 says nothing built in behind the extension points; the tests carry their own small ones.
+
+## Processing
+
+- Exceptions of the framework (`RouteNotFound` 404, `BodyNotUnderstood` 400, `BodyTooLarge` 413, `CallerNotIdentified` 401, `CallerNotAllowed` 403) are pre-registered mappings, and `mapping(Exception.class, ...)` replaces the 500 default. Why: one place answers every failure, and replacing a default is the same call as adding a mapping.
+- "Most specific type first" means the nearest superclass with a mapper. Why: simple, deterministic, no ordering surprises.
+- Header precedence: the answer's own headers, then those an authenticator added, then the route's, then the defaults. Why: the most local statement wins, and a renewed token reaches every answer of that request, refusals and errors included.
+- Every exception is reported to the `FailureReporter` with a kind; the `System.Logger` default logs unmapped ones as errors, broken-off answers as information, mapped ones on debug level. Why: 401s and 404s are not alarms, but they are still visible.
+- A mapped body: a declared `Content-Length` over the cap is refused before reading; otherwise at most cap + 1 bytes are read; the charset comes from `Content-Type`, UTF-8 by default, and malformed text is a `BodyNotUnderstood`. Why: R6, and a cap that cannot be talked around.
+- The cap is one setting for the whole application (`limitingMappedBodiesTo`). Why: R6 asks for one configurable cap; per-route caps can come later without breaking anything.
+- Paths are matched segment by segment after percent-decoding each segment (leniently: a broken escape stays as it is); `Request.path()` stays as received; a wildcard's rest is the path part `"*"`; a trailing slash is a different path. Why: `/files/a%2Fb` stays one segment, and no silent normalising.
+- Query parameters are decoded with `+` as space; a name may repeat. Why: what browsers send.
+- `Rule.anyone()` routes ask no authenticator, so their functions see no caller. Why: section 2, step 3.
+- Authenticators are asked in order, the first identity wins; one may be limited with `onlyWhen(predicate)` or `onlyUnderPath(prefix)`. Why: "admin by login token, agent by its own token, link holder by path" are told apart by where they ask.
+- A low-level handler returns an `Answer`, whose body may be a `BodyWriter` that the server calls while sending. Why: one way for every answer to reach a server, and status and headers can still be mapped if the handler throws before answering.
+- The after-call hook runs once for every request that found a route — also for refusals (outcome `Refused`, duration zero) and for body failures (`Threw`); for a streamed answer it runs after the last byte, or with the writer's `IOException`. Why: an audit trail should see refused attempts and broken-off downloads.
+- An after-call hook that throws is reported and changes nothing; a before-call hook that throws prevents the call and is mapped. Why: R9 asks the latter; an answer already computed should not be lost to a history that failed.
+- A function returning `null` is a failure (500). Why: no nulls.
+
+## Exceptions: checked or not
+
+- The framework's request failures are checked exceptions. Why: they are expected outcomes that conversions and features declare (`BodyNotUnderstood`) or throw on purpose (`CallerNotAllowed` for permissions on data).
+- `ConfigurationRefused` is unchecked and lists every problem. Why: a broken configuration is a programming error found at startup.
+- Every application-facing functional interface (`FeatureFunction`, `LowLevelHandler`, `Authenticator`, `RequestCheck`, `CallObserver.beforeCall`, `ExceptionMapper`) declares `throws Exception`; `BodyWriter` declares `IOException`. Why: features keep their own checked exceptions, and mapping by type handles them.
+
+## Servers
+
+- The server interface is `RequestProcessor.answer(ReceivedRequest) → Answer`; the server sends status and headers and calls `answer.body().writeTo(out)`. Why: an adapter of one's own is about twenty lines (`R11ServersTest` has one).
+- The JDK adapter runs one virtual thread per request, ignores `Content-Length`/`Transfer-Encoding` set by the application (it decides them from the body), sends no body for `HEAD`, 1xx, 204 and 304, and `close()` stops at once. Why: correctness of framing belongs to the server.
+- `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
+- `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.
+
+## Tests
+
+- The 512 MB test runs in a Surefire execution of its own with `-Xmx32m` and asserts the cap is in force; in memory, a stream route is shown to receive the very same, unread `InputStream`. Why: a heap bound is a reliable, fast proof that nothing is buffered; identity proves "untouched".
+- The HTTPS test makes a throwaway EC key with `keytool` in a temporary directory, with a random password, valid one day; no keystore is committed. Why: nothing secret in a public repository.
+- The broken-off-download test uses a raw socket that resets the connection (`SO_LINGER` 0) and waits on a future that the server's writer completes. Why: deterministic, no sleeps.
+- The `in-memory` tests read `java.logging` (compiler and Surefire `--add-reads`) for one test that checks the `System.Logger` default. Why: it proves the default really logs.
+
+## Deviations
+
+- Section 2 order, keyed addresses: a body routed by a key is read (capped) and parsed before steps 3 and 4, because the key decides which rule applies. Stream routes are unaffected: they are never keyed.
+- R6 "mapped is the default for functions of features": a function's body is mapped as soon as the route names its type with `taking(Type.class)`; a route that names none reads no body. Without a type there is nothing to map to.
+- R12 "two routes have the same condition": detected for the same method and template shape (names of parts ignored) and for the same key; routes narrowed by a custom predicate (`when`, `routeWhen`) cannot be compared and are never reported as duplicates.
+- R2 "given the request and the response": the low-level handler gets the request (with body stream and caller) and returns an `Answer` rather than writing into a mutable response; full control over status, headers and a streamed body remains.
+- R3 "limited to some routes": limited by a predicate over the request (path, headers, ...), so several keys under one address cannot have different authenticators.
