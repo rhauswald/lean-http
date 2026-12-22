@@ -140,6 +140,7 @@ class R5FailuresTest {
             }
         };
         logger.addHandler(capture);
+        logger.setUseParentHandlers(false);
         try {
             InMemoryServer server = InMemoryServer.serving(LeanHttp.forCallersOfType(Caller.class)
                     .withFeatures(new Notes())
@@ -151,6 +152,7 @@ class R5FailuresTest {
             server.send(TestRequest.get("/broken"));
         } finally {
             logger.removeHandler(capture);
+            logger.setUseParentHandlers(true);
         }
 
         assertEquals(1, logged.size());

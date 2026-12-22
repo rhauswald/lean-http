@@ -1,0 +1,72 @@
+package io.github.rhauswald.leanhttp.jdkhttpserver;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import io.github.rhauswald.leanhttp.Answer;
+import io.github.rhauswald.leanhttp.AnswerBody;
+import io.github.rhauswald.leanhttp.Headers;
+import io.github.rhauswald.leanhttp.server.ReceivedRequest;
+import io.github.rhauswald.leanhttp.server.RequestProcessor;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URI;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+
+/** Hands each exchange to the application and writes its answer. */
+final class ExchangeHandler implements HttpHandler {
+    private static final Set<String> HEADERS_THE_SERVER_SETS = Set.of("content-length", "transfer-encoding");
+    private static final long NO_BODY = -1;
+    private static final long CHUNKED = 0;
+
+    private final RequestProcessor application;
+
+    ExchangeHandler(RequestProcessor application) {
+        this.application = application;
+    }
+
+    @Override
+    public void handle(HttpExchange exchange) {
+        try (exchange) {
+            Answer answer = application.answer(received(exchange));
+            answer.headers().forEach((name, values) -> {
+                if (!HEADERS_THE_SERVER_SETS.contains(name.toLowerCase(Locale.ROOT))) {
+                    exchange.getResponseHeaders().put(name, values);
+                }
+            });
+            long length = lengthToSend(answer, exchange.getRequestMethod());
+            exchange.sendResponseHeaders(answer.status(), length);
+            if (length != NO_BODY) {
+                try (OutputStream out = exchange.getResponseBody()) {
+                    answer.body().writeTo(out);
+                }
+            }
+        } catch (IOException | RuntimeException connectionBrokenOff) {
+            // A broken-off writer was already reported by the application; closing the exchange is all that is left.
+        }
+    }
+
+    private static ReceivedRequest received(HttpExchange exchange) {
+        URI uri = exchange.getRequestURI();
+        return new ReceivedRequest(exchange.getRequestMethod(),
+                Objects.requireNonNullElse(uri.getRawPath(), "/"),
+                Objects.requireNonNullElse(uri.getRawQuery(), ""),
+                Headers.of(exchange.getRequestHeaders()),
+                exchange.getRequestBody(),
+                exchange.getRemoteAddress());
+    }
+
+    private static long lengthToSend(Answer answer, String method) {
+        int status = answer.status();
+        if (method.equals("HEAD") || status == 204 || status == 304 || status < 200) {
+            return NO_BODY;
+        }
+        if (answer.body() instanceof AnswerBody.Streamed streamed && streamed.length().isEmpty()) {
+            return CHUNKED;
+        }
+        long known = answer.body().length().orElseThrow();
+        return known == 0 ? NO_BODY : known;
+    }
+}
