@@ -23,15 +23,18 @@ import java.util.concurrent.TimeUnit;
 import static io.github.rhauswald.leanhttp.access.Rule.anyone;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What only a real socket shows: streams in both directions, a client that breaks off, the size cap. */
 class JdkHttpServerTest {
     private static final int SIXTEEN_MEGABYTES = 16 * 1024 * 1024;
-    private static final int MOST_BYTES_OF_THE_HEAD = 1000;
-    /** The length of the chunk as four hexadecimal digits, and a line end before and after its bytes. */
-    private static final int BYTES_FRAMING_A_CHUNK = 8;
+    /**
+     * Far more than the buffers between a writer and its client hold, which is a few megabytes on one machine;
+     * far less than a writer writes that does not notice its client is gone.
+     */
+    private static final long MOST_BYTES_WRITTEN_BUT_NOT_RECEIVED = 64L * 1024 * 1024;
     private static final InetSocketAddress ANY_FREE_LOOPBACK_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
@@ -125,7 +128,7 @@ class JdkHttpServerTest {
     }
 
     @Test
-    void r7_a_client_that_breaks_off_mid_download_reaches_the_writer_as_an_io_exception() throws Exception {
+    void r7_a_client_that_breaks_off_mid_download_soon_reaches_the_writer_as_an_io_exception() throws Exception {
         CompletableFuture<Long> writtenWhenBrokenOff = new CompletableFuture<>();
         CompletableFuture<Failure> reported = new CompletableFuture<>();
         start(configuration()
@@ -144,27 +147,25 @@ class JdkHttpServerTest {
                                 throw brokenOff;
                             }
                         })));
-        int receivedByTheClient = 0;
+        long receivedByTheClient = 0;
 
         try (Socket client = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort())) {
+            client.setSoTimeout(30_000);
             client.getOutputStream().write("GET /endless HTTP/1.1\r\nHost: test\r\n\r\n".getBytes(
                     StandardCharsets.US_ASCII));
             byte[] buffer = new byte[Transfers.CHUNK];
             while (receivedByTheClient < 1_000_000) {
-                receivedByTheClient += client.getInputStream().read(buffer);
+                int read = client.getInputStream().read(buffer);
+                assertNotEquals(-1, read, "the server ended the download after " + receivedByTheClient + " bytes");
+                receivedByTheClient += read;
             }
             client.setSoLinger(true, 0);
         }
 
-        long writtenByTheServer = writtenWhenBrokenOff.get(30, TimeUnit.SECONDS);
-        // The client also counts the head of the answer and the frame around each chunk, and it may hold a part of
-        // the chunk whose write had not returned when the connection broke.
-        long chunksReceived = receivedByTheClient / Transfers.CHUNK + 1;
-        long notCountedByTheWriter = MOST_BYTES_OF_THE_HEAD + chunksReceived * BYTES_FRAMING_A_CHUNK
-                + Transfers.CHUNK;
-        assertTrue(writtenByTheServer >= receivedByTheClient - notCountedByTheWriter,
+        long writtenByTheServer = writtenWhenBrokenOff.get(10, TimeUnit.SECONDS);
+        assertTrue(writtenByTheServer - receivedByTheClient <= MOST_BYTES_WRITTEN_BUT_NOT_RECEIVED,
                 writtenByTheServer + " written, " + receivedByTheClient + " received");
-        Failure failure = reported.get(30, TimeUnit.SECONDS);
+        Failure failure = reported.get(10, TimeUnit.SECONDS);
         assertEquals(Failure.Kind.WHILE_WRITING_ANSWER, failure.kind());
         assertInstanceOf(IOException.class, failure.exception());
     }
