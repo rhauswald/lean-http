@@ -47,6 +47,8 @@ One line each: what, and why.
 
 - The server interface is `RequestProcessor.answerTo(ReceivedRequest) → Answer`; the server sends status and headers and calls `answer.body().writeTo(out)`. Why: an adapter of one's own is about twenty lines (`R11ServersTest` has one).
 - The JDK adapter runs one virtual thread per request, ignores `Content-Length`/`Transfer-Encoding` set by the application (it decides them from the body), sends no body for `HEAD`, 1xx, 204 and 304, and `close()` stops at once. Why: correctness of framing belongs to the server.
+- The JDK adapter reads what is left of a request, up to 64 KB, before the answer's head goes out; with more left, or when reading fails, the answer carries `Connection: close`. Why: the JDK's server reads the rest only after the answer, and a next request that has arrived by then is read along with it and never answered.
+- A streamed answer to a request with a body not read to its end carries `Connection: close` and nothing is read for it. Why: its writer may still read the request (a low-level handler echoing a stream), so the adapter must not read it away; whether a body was read to its end is known from its end being seen or its declared `Content-Length` being reached.
 - `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
 - `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.
 

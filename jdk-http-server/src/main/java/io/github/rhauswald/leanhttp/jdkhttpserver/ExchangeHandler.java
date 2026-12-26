@@ -9,6 +9,7 @@ import io.github.rhauswald.leanhttp.server.ReceivedRequest;
 import io.github.rhauswald.leanhttp.server.RequestProcessor;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.util.Locale;
@@ -20,6 +21,7 @@ final class ExchangeHandler implements HttpHandler {
     private static final Set<String> HEADERS_THE_SERVER_SETS = Set.of("content-length", "transfer-encoding");
     private static final long NO_BODY = -1;
     private static final long CHUNKED = 0;
+    private static final int MOST_BYTES_OF_A_REQUEST_READ_ONLY_TO_ANSWER_IT = 64 * 1024;
 
     private final RequestProcessor application;
 
@@ -30,12 +32,16 @@ final class ExchangeHandler implements HttpHandler {
     @Override
     public void handle(HttpExchange exchange) {
         try (exchange) {
-            Answer answer = application.answerTo(received(exchange));
+            RequestBodyKnowingItsEnd requestBody = RequestBodyKnowingItsEnd.of(exchange);
+            Answer answer = application.answerTo(received(exchange, requestBody));
             answer.headers().forEach((name, values) -> {
                 if (!HEADERS_THE_SERVER_SETS.contains(name.toLowerCase(Locale.ROOT))) {
                     exchange.getResponseHeaders().put(name, values);
                 }
             });
+            if (restOfTheRequestStaysUnread(requestBody, answer)) {
+                exchange.getResponseHeaders().set("Connection", "close");
+            }
             long length = lengthToSend(answer, exchange.getRequestMethod());
             exchange.sendResponseHeaders(answer.status(), length);
             if (length != NO_BODY) {
@@ -48,13 +54,27 @@ final class ExchangeHandler implements HttpHandler {
         }
     }
 
-    private static ReceivedRequest received(HttpExchange exchange) {
+    /**
+     * The JDK's server reads what is left of a request after its answer went out. When the next request of the
+     * connection has arrived by then, it reads that one along with it and never notices it. So what is left is
+     * read before the answer goes out, and the connection ends after the answer when more is left than is worth
+     * reading, or when the answer is a stream, whose writer may still read the request.
+     */
+    private static boolean restOfTheRequestStaysUnread(RequestBodyKnowingItsEnd requestBody, Answer answer) {
+        if (requestBody.wasReadToItsEnd()) {
+            return false;
+        }
+        return answer.body() instanceof AnswerBody.Streamed
+                || !requestBody.readRestOfAtMost(MOST_BYTES_OF_A_REQUEST_READ_ONLY_TO_ANSWER_IT);
+    }
+
+    private static ReceivedRequest received(HttpExchange exchange, InputStream body) {
         URI uri = exchange.getRequestURI();
         return new ReceivedRequest(exchange.getRequestMethod(),
                 Objects.requireNonNullElse(uri.getRawPath(), "/"),
                 Objects.requireNonNullElse(uri.getRawQuery(), ""),
                 Headers.of(exchange.getRequestHeaders()),
-                exchange.getRequestBody(),
+                body,
                 exchange.getRemoteAddress());
     }
 
