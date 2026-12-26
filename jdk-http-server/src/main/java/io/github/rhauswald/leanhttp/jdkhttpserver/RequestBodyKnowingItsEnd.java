@@ -42,11 +42,23 @@ final class RequestBodyKnowingItsEnd extends FilterInputStream {
         return endSeen || declaredLength != IN_CHUNKS && bytesRead >= declaredLength;
     }
 
-    /** Reads what is left, if that is at most {@code mostBytes}; tells whether the end was reached. */
-    boolean readRestOfAtMost(int mostBytes) {
+    /**
+     * Reads what has arrived of the rest and waits for nothing: only bytes the JDK's server holds already are
+     * taken. Tells whether that was all of the request. Of a body in chunks nothing counts as arrived before
+     * its first read.
+     */
+    boolean readRestThatHasArrived() {
+        byte[] arrived = new byte[8 * 1024];
         try {
-            return readNBytes(mostBytes).length < mostBytes || read() == -1;
-        } catch (IOException brokenOffBeforeItsEnd) {
+            while (!wasReadToItsEnd()) {
+                int ready = available();
+                if (ready <= 0) {
+                    return false;
+                }
+                read(arrived, 0, Math.min(ready, arrived.length));
+            }
+            return true;
+        } catch (IOException brokenOffOrClosedByTheApplication) {
             return false;
         }
     }

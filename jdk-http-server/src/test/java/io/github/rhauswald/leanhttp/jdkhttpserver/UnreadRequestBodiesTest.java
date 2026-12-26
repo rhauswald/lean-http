@@ -6,6 +6,7 @@ import io.github.rhauswald.leanhttp.LeanHttp;
 import io.github.rhauswald.leanhttp.StreamedBody;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,8 +15,8 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
@@ -25,12 +26,11 @@ import static io.github.rhauswald.leanhttp.access.Rule.anyone;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What is left of a request when its answer goes out. The JDK's server reads it only after the answer; a next
- * request that has arrived on the connection by then is read along with it and never answered.
+ * What is left of a request when its answer goes out. The answer does not wait for it; a connection with a part
+ * of a request still unread ends after the answer.
  */
 class UnreadRequestBodiesTest {
     private static final int TWENTY_SECONDS = 20_000;
@@ -59,6 +59,22 @@ class UnreadRequestBodiesTest {
         Socket connection = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort());
         connection.setSoTimeout(TWENTY_SECONDS);
         return connection;
+    }
+
+    private Socket connectedOverHttpsTo(Configuration<String> configuration, Path directory) throws Exception {
+        ThrowawayCertificate certificate = ThrowawayCertificate.madeIn(directory);
+        server = JdkHttpServer.startHttps(configuration.build(),
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), certificate.forTheServer());
+        Socket connection = certificate.forAClientTrustingOnlyIt().getSocketFactory()
+                .createSocket(InetAddress.getLoopbackAddress(), server.address().getPort());
+        connection.setSoTimeout(TWENTY_SECONDS);
+        return connection;
+    }
+
+    private static Configuration<String> refusingWhoeverIsNotIdentified() {
+        return configuration()
+                .post("/notes").allowedFor(anyIdentifiedCaller()).taking(String.class).returning(Long.class)
+                .calling(Transfers.class, (transfers, call) -> (long) call.body().length());
     }
 
     private static void send(Socket connection, String text) throws IOException {
@@ -109,20 +125,58 @@ class UnreadRequestBodiesTest {
     }
 
     @Test
-    void r11_a_request_refused_before_its_body_is_answered_once_all_of_it_arrived_and_the_next_one_is_not_lost()
+    void r11_a_request_refused_before_its_body_arrived_is_answered_without_waiting_and_its_connection_ends()
+            throws IOException {
+        try (Socket connection = connectedTo(refusingWhoeverIsNotIdentified())) {
+            send(connection, headOfAPost("/notes", 48));
+
+            List<String> head = headOfTheAnswerRead(connection.getInputStream());
+
+            assertEquals("HTTP/1.1 401 Unauthorized", head.getFirst());
+            assertTrue(endsTheConnection(head), head.toString());
+        }
+    }
+
+    @Test
+    void r11_over_https_too_a_request_refused_before_its_body_arrived_is_answered_and_its_connection_ends(
+            @TempDir Path directory) throws Exception {
+        try (Socket connection = connectedOverHttpsTo(refusingWhoeverIsNotIdentified(), directory)) {
+            send(connection, headOfAPost("/notes", 48));
+
+            List<String> head = headOfTheAnswerRead(connection.getInputStream());
+
+            assertEquals("HTTP/1.1 401 Unauthorized", head.getFirst());
+            assertTrue(endsTheConnection(head), head.toString());
+        }
+    }
+
+    @Test
+    void r11_a_request_refused_whose_body_arrived_with_its_head_keeps_its_connection_for_the_next_request()
             throws IOException {
         String body = "a body nobody reads, since nobody was identified";
-        try (Socket connection = connectedTo(configuration()
-                .post("/notes").allowedFor(anyIdentifiedCaller()).taking(String.class).returning(Long.class)
-                .calling(Transfers.class, (transfers, call) -> (long) call.body().length()))) {
+        try (Socket connection = connectedTo(refusingWhoeverIsNotIdentified())) {
             InputStream fromTheServer = connection.getInputStream();
 
-            send(connection, headOfAPost("/notes", body.length()));
-            connection.setSoTimeout(500);
-            assertThrows(SocketTimeoutException.class, fromTheServer::read,
-                    "the server answered a request before all of it had arrived");
-            connection.setSoTimeout(TWENTY_SECONDS);
-            send(connection, body);
+            send(connection, headOfAPost("/notes", body.length()) + body);
+            List<String> first = headOfTheAnswerRead(fromTheServer);
+            send(connection, headOfAPost("/notes", body.length()) + body);
+            List<String> second = headOfTheAnswerRead(fromTheServer);
+
+            assertEquals("HTTP/1.1 401 Unauthorized", first.getFirst());
+            assertFalse(endsTheConnection(first), first.toString());
+            assertEquals("HTTP/1.1 401 Unauthorized", second.getFirst());
+            assertFalse(endsTheConnection(second), second.toString());
+        }
+    }
+
+    @Test
+    void r11_over_https_too_a_request_refused_whose_body_arrived_with_its_head_keeps_its_connection(
+            @TempDir Path directory) throws Exception {
+        String body = "a body nobody reads, since nobody was identified";
+        try (Socket connection = connectedOverHttpsTo(refusingWhoeverIsNotIdentified(), directory)) {
+            InputStream fromTheServer = connection.getInputStream();
+
+            send(connection, headOfAPost("/notes", body.length()) + body);
             List<String> first = headOfTheAnswerRead(fromTheServer);
             send(connection, headOfAPost("/notes", body.length()) + body);
             List<String> second = headOfTheAnswerRead(fromTheServer);
@@ -134,11 +188,25 @@ class UnreadRequestBodiesTest {
     }
 
     @Test
-    void r11_a_request_with_more_left_unread_than_is_worth_reading_is_answered_and_then_its_connection_ends()
+    void r11_a_request_refused_before_its_body_in_chunks_was_read_is_answered_and_its_connection_ends()
             throws IOException {
-        // More than is read before the answer, but no more than the JDK's server reads after it: with bytes left
-        // unread at its end, a connection is reset, which may lose the answer on the way.
-        int bodyLength = 100 * 1024;
+        try (Socket connection = connectedTo(refusingWhoeverIsNotIdentified())) {
+            send(connection, "POST /notes HTTP/1.1\r\nHost: test\r\nContent-Type: text/plain\r\n"
+                    + "Transfer-Encoding: chunked\r\n\r\n5\r\nabcde\r\n0\r\n\r\n");
+
+            List<String> head = headOfTheAnswerRead(connection.getInputStream());
+
+            assertEquals("HTTP/1.1 401 Unauthorized", head.getFirst());
+            assertTrue(endsTheConnection(head), head.toString());
+        }
+    }
+
+    @Test
+    void r11_a_request_refused_for_its_size_is_answered_and_then_its_connection_ends()
+            throws IOException {
+        // More than has arrived when the answer goes out, but no more than the JDK's server reads after it: with
+        // bytes left unread at its end, a connection is reset, which may lose the answer on the way.
+        int bodyLength = 32 * 1024;
         try (Socket connection = connectedTo(configuration()
                 .limitingMappedBodiesTo(1000)
                 .post("/notes").allowedFor(anyone()).taking(String.class).returning(Long.class)
