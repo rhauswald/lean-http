@@ -25,11 +25,12 @@ public final class JdkHttpServer implements AutoCloseable {
     private final ExecutorService executor;
     private final RequestsUnderWay requestsUnderWay = new RequestsUnderWay();
     private final AtomicBoolean closingHasBegun = new AtomicBoolean();
+    private final WritesCutOffAtTheClose streamedAnswers = new WritesCutOffAtTheClose();
 
     private JdkHttpServer(HttpServer server, RequestProcessor application) {
         this.server = server;
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
-        server.createContext("/", handlerFor(application));
+        server.createContext("/", new ExchangeHandler(application, streamedAnswers));
         server.setExecutor(requestsUnderWay.countingEachRequestStartedBy(executor));
         server.start();
     }
@@ -48,7 +49,7 @@ public final class JdkHttpServer implements AutoCloseable {
     }
 
     public static HttpHandler handlerFor(RequestProcessor application) {
-        return new ExchangeHandler(application);
+        return new ExchangeHandler(application, new WritesCutOffAtTheClose());
     }
 
     public InetSocketAddress address() {
@@ -62,15 +63,16 @@ public final class JdkHttpServer implements AutoCloseable {
 
     /**
      * Takes no new requests and waits until the application is done with every request under way, at most
-     * {@code longestWait}. Answers under way have about a second to go out; then their connections are closed,
-     * and what the application still writes fails with an {@code IOException}. Nothing is interrupted: a request
-     * the application is still working on goes on. Can be called again, to wait longer; {@link #close()} ends
+     * {@code longestWait}. Streamed answers are cut off at once: their next write fails with an
+     * {@code IOException}. Other answers under way have about a second to go out; then their connections are
+     * closed. Nothing else is interrupted: a request the application is still working on goes on. Can be called again, to wait longer; {@link #close()} ends
      * what is left at once.
      *
      * @return whether the application is done with every request
      */
     public boolean closeLettingRequestsFinish(Duration longestWait) {
         if (closingHasBegun.compareAndSet(false, true)) {
+            streamedAnswers.cutOffEveryWrite();
             server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT);
         }
         return requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait);
@@ -80,6 +82,7 @@ public final class JdkHttpServer implements AutoCloseable {
     @Override
     public void close() {
         if (closingHasBegun.compareAndSet(false, true)) {
+            streamedAnswers.cutOffEveryWrite();
             server.stop(0);
         }
         executor.shutdownNow();

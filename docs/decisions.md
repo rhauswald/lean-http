@@ -52,6 +52,9 @@ One line each: what, and why.
 - `closeLettingRequestsFinish(longestWait)` stops the JDK's server with its delay of one second and then waits on a count of its own; it can be called again and tells whether the count is at zero. Why: the JDK's stop closes the connections after its delay but lets handlers run on, and an application must know when none of its code runs for a request any more. The second is what an answer under way gets to go out.
 - A request counts from the hand-over of its task to the executor, not from the call of the application. Why: the task reads the head of the request first; counted later, a close could report "done" just before a request reaches the application.
 - `closeLettingRequestsFinish` interrupts nothing, `close()` interrupts every request's thread. Why: an interrupt in the middle of the application's work (a database write) is the application's decision, made by calling `close()`.
+- Both closes first cut off the writes of streamed answers: a thread inside such a write is interrupted, and a write begun later fails at once; the interrupt flag is cleared when the write ends. Why: over HTTPS the JDK's server closes a connection only after it got the lock a write to it holds, so a client that stopped reading would hold the close for good; and an interrupt must never land in what the application does between two writes.
+- Answers held in memory are not cut off. Why: they are the ones that can go out within the second the stop gives them.
+- A handler from `handlerFor` is never cut off. Why: the server it is mounted on is not lean-http's to close.
 - `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
 - `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.
 

@@ -150,6 +150,8 @@ moved over one at a time, each bringing the conversions it already has.
   - Closing can wait for the requests under way: no new request is taken, and the close tells whether the
     application is done with every one of them, so that what the application answers from (a database, files) can
     be closed after it. Closing at once stays possible.
+  - A streamed answer whose client stopped reading does not hold a close: its write is ended. Nothing else the
+    application does for a request is interrupted by a waiting close.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.

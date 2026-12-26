@@ -24,9 +24,11 @@ final class ExchangeHandler implements HttpHandler {
     private static final int MOST_BYTES_OF_A_REQUEST_READ_ONLY_TO_ANSWER_IT = 64 * 1024;
 
     private final RequestProcessor application;
+    private final WritesCutOffAtTheClose streamedAnswers;
 
-    ExchangeHandler(RequestProcessor application) {
+    ExchangeHandler(RequestProcessor application, WritesCutOffAtTheClose streamedAnswers) {
         this.application = application;
+        this.streamedAnswers = streamedAnswers;
     }
 
     @Override
@@ -45,13 +47,20 @@ final class ExchangeHandler implements HttpHandler {
             long length = lengthToSend(answer, exchange.getRequestMethod());
             exchange.sendResponseHeaders(answer.status(), length);
             if (length != NO_BODY) {
-                try (OutputStream out = exchange.getResponseBody()) {
+                try (OutputStream out = bodyOf(answer, exchange)) {
                     answer.body().writeTo(out);
                 }
             }
         } catch (IOException | RuntimeException connectionBrokenOff) {
             // A broken-off writer was already reported by the application; closing the exchange is all that is left.
         }
+    }
+
+    /** An answer held in memory has its moment to go out at the close; a stream may never end by itself. */
+    private OutputStream bodyOf(Answer answer, HttpExchange exchange) {
+        return answer.body() instanceof AnswerBody.Streamed
+                ? streamedAnswers.cutOffAtTheClose(exchange.getResponseBody())
+                : exchange.getResponseBody();
     }
 
     /**
