@@ -21,14 +21,13 @@ final class ExchangeHandler implements HttpHandler {
     private static final Set<String> HEADERS_THE_SERVER_SETS = Set.of("content-length", "transfer-encoding");
     private static final long NO_BODY = -1;
     private static final long CHUNKED = 0;
-    private static final int MOST_BYTES_OF_A_REQUEST_READ_ONLY_TO_ANSWER_IT = 64 * 1024;
 
     private final RequestProcessor application;
-    private final WritesCutOffAtTheClose streamedAnswers;
+    private final WritesCutOffAtTheClose writesToTheNetwork;
 
-    ExchangeHandler(RequestProcessor application, WritesCutOffAtTheClose streamedAnswers) {
+    ExchangeHandler(RequestProcessor application, WritesCutOffAtTheClose writesToTheNetwork) {
         this.application = application;
-        this.streamedAnswers = streamedAnswers;
+        this.writesToTheNetwork = writesToTheNetwork;
     }
 
     @Override
@@ -45,9 +44,9 @@ final class ExchangeHandler implements HttpHandler {
                 exchange.getResponseHeaders().set("Connection", "close");
             }
             long length = lengthToSend(answer, exchange.getRequestMethod());
-            exchange.sendResponseHeaders(answer.status(), length);
+            writesToTheNetwork.cutOffAtTheClose(() -> exchange.sendResponseHeaders(answer.status(), length));
             if (length != NO_BODY) {
-                try (OutputStream out = bodyOf(answer, exchange)) {
+                try (OutputStream out = writesToTheNetwork.cutOffAtTheClose(exchange.getResponseBody())) {
                     answer.body().writeTo(out);
                 }
             }
@@ -56,25 +55,18 @@ final class ExchangeHandler implements HttpHandler {
         }
     }
 
-    /** An answer held in memory has its moment to go out at the close; a stream may never end by itself. */
-    private OutputStream bodyOf(Answer answer, HttpExchange exchange) {
-        return answer.body() instanceof AnswerBody.Streamed
-                ? streamedAnswers.cutOffAtTheClose(exchange.getResponseBody())
-                : exchange.getResponseBody();
-    }
-
     /**
-     * The JDK's server reads what is left of a request after its answer went out. When the next request of the
-     * connection has arrived by then, it reads that one along with it and never notices it. So what is left is
-     * read before the answer goes out, and the connection ends after the answer when more is left than is worth
-     * reading, or when the answer is a stream, whose writer may still read the request.
+     * An answer never waits for the rest of its request: a refusal goes out even to a client that stopped
+     * sending. What has arrived of the rest is read, and when that is not all of it, the connection ends after
+     * the answer. So does the connection of a streamed answer, whose writer may still read the request. Left
+     * open, such a connection can lose its next request: the JDK's server reads the rest after the answer, and
+     * over HTTPS it was seen to lose the request that follows.
      */
     private static boolean restOfTheRequestStaysUnread(RequestBodyKnowingItsEnd requestBody, Answer answer) {
         if (requestBody.wasReadToItsEnd()) {
             return false;
         }
-        return answer.body() instanceof AnswerBody.Streamed
-                || !requestBody.readRestOfAtMost(MOST_BYTES_OF_A_REQUEST_READ_ONLY_TO_ANSWER_IT);
+        return answer.body() instanceof AnswerBody.Streamed || !requestBody.readRestThatHasArrived();
     }
 
     private static ReceivedRequest received(HttpExchange exchange, InputStream body) {

@@ -25,12 +25,13 @@ public final class JdkHttpServer implements AutoCloseable {
     private final ExecutorService executor;
     private final RequestsUnderWay requestsUnderWay = new RequestsUnderWay();
     private final AtomicBoolean closingHasBegun = new AtomicBoolean();
-    private final WritesCutOffAtTheClose streamedAnswers = new WritesCutOffAtTheClose();
+    private final AtomicBoolean everyConnectionIsClosed = new AtomicBoolean();
+    private final WritesCutOffAtTheClose writesToTheNetwork = new WritesCutOffAtTheClose();
 
     private JdkHttpServer(HttpServer server, RequestProcessor application) {
         this.server = server;
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
-        server.createContext("/", new ExchangeHandler(application, streamedAnswers));
+        server.createContext("/", new ExchangeHandler(application, writesToTheNetwork));
         server.setExecutor(requestsUnderWay.countingEachRequestStartedBy(executor));
         server.start();
     }
@@ -56,35 +57,76 @@ public final class JdkHttpServer implements AutoCloseable {
         return server.getAddress();
     }
 
-    /** Whether {@link #closeLettingRequestsFinish} or {@link #close()} was called: no new request is taken. */
+    /**
+     * Whether {@link #closeLettingRequestsFinish} or {@link #close()} was called. From then on no request reaches
+     * the application: no new connection is taken, and a request that arrives on an open one has its connection
+     * closed without an answer.
+     */
     public boolean closingHasBegun() {
         return closingHasBegun.get();
     }
 
     /**
      * Takes no new requests and waits until the application is done with every request under way, at most
-     * {@code longestWait}. Streamed answers are cut off at once: their next write fails with an
-     * {@code IOException}. Other answers under way have about a second to go out; then their connections are
-     * closed. Nothing else is interrupted: a request the application is still working on goes on. Can be called again, to wait longer; {@link #close()} ends
-     * what is left at once.
+     * {@code longestWait}. Meanwhile answers under way have about a second to go out; then their connections are
+     * closed, and what the application still writes fails with an {@code IOException}. A write that waits for
+     * its client when the second is over is ended, so that a client that stopped reading holds nothing. Nothing
+     * else is interrupted: a request the application is still working on goes on. Can be called again, to wait
+     * longer; {@link #close()} ends what is left at once.
      *
-     * @return whether the application is done with every request
+     * <p>An interrupt ends the wait, and the thread stays interrupted; the second for the answers goes on.
+     *
+     * @return whether the application is done with every request; it is not called again then
      */
     public boolean closeLettingRequestsFinish(Duration longestWait) {
         if (closingHasBegun.compareAndSet(false, true)) {
-            streamedAnswers.cutOffEveryWrite();
-            server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT);
+            requestsUnderWay.takeNoMore();
+            // On a thread of its own: the JDK's stop takes its second whoever waits, and an interrupt of its
+            // caller would end that second early and be lost.
+            Thread.ofVirtual().name("lean-http-gives-answers-their-second")
+                    .start(() -> server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT));
+            Thread.ofVirtual().name("lean-http-cuts-off-writes-after-their-second")
+                    .start(this::cutOffEveryWriteOnceTheSecondIsOver);
         }
-        return requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait);
+        if (!requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait)) {
+            return false;
+        }
+        closeEveryConnection();
+        return true;
     }
 
     /** Stops at once: open connections are closed, requests in progress break off. */
     @Override
     public void close() {
-        if (closingHasBegun.compareAndSet(false, true)) {
-            streamedAnswers.cutOffEveryWrite();
-            server.stop(0);
-        }
+        closingHasBegun.set(true);
+        requestsUnderWay.takeNoMore();
+        // Before the connections are closed: over HTTPS that waits for every write under way.
+        writesToTheNetwork.cutOffEveryWrite();
         executor.shutdownNow();
+        closeEveryConnection();
+    }
+
+    private void cutOffEveryWriteOnceTheSecondIsOver() {
+        try {
+            Thread.sleep(Duration.ofSeconds(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT));
+        } catch (InterruptedException nobodyInterruptsThisThread) {
+            // The writes are cut off all the same.
+        }
+        writesToTheNetwork.cutOffEveryWrite();
+    }
+
+    /** Also while the JDK's server gives answers their second: that second ends here. */
+    private void closeEveryConnection() {
+        if (everyConnectionIsClosed.compareAndSet(false, true)) {
+            // The JDK's stop loses an interrupt of its caller.
+            boolean interrupted = Thread.interrupted();
+            try {
+                server.stop(0);
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 }
