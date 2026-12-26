@@ -36,12 +36,12 @@ Releases are published as a plain Maven repository that needs no login:
     <dependency>
         <groupId>io.github.rhauswald.leanhttp</groupId>
         <artifactId>lean-http-jdk-http-server</artifactId>
-        <version>0.1.0</version>
+        <version>0.2.0</version>
     </dependency>
     <dependency>
         <groupId>io.github.rhauswald.leanhttp</groupId>
         <artifactId>lean-http-in-memory</artifactId>
-        <version>0.1.0</version>
+        <version>0.2.0</version>
         <scope>test</scope>
     </dependency>
 </dependencies>
