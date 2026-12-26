@@ -8,7 +8,9 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -70,7 +72,15 @@ final class ThrowawayCertificate {
         }
     }
 
-    /** What a server shows it with. */
+    X509Certificate certificate() throws Exception {
+        return (X509Certificate) serverKeys.getCertificate("server");
+    }
+
+    CertificateAndKey withItsKey() throws Exception {
+        return CertificateAndKey.of(certificate(), (PrivateKey) serverKeys.getKey("server", password));
+    }
+
+    /** What a server that sets TLS up itself shows it with. */
     SSLContext forTheServer() throws Exception {
         KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         keyManagers.init(serverKeys, password);

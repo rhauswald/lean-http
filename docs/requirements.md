@@ -156,6 +156,10 @@ moved over one at a time, each bringing the conversions it already has.
     of unfinished heads is limited: when all places are taken, the oldest goes. Connections opened and left on
     purpose cannot keep others out. Once the head is complete nothing limits the request: a slow upload and a
     slowly read download go through. The limits apply unless others are given.
+  - An HTTPS server started with a certificate and its key can be given a new certificate while it runs. Every
+    connection made from then on shows the new one, and none of them can resume a TLS session of the old one. A
+    connection made before keeps the old certificate: what is under way on it is answered on it, and it is closed
+    after its next answer, so that its client connects anew. No request is lost to the change.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.

@@ -2,6 +2,7 @@ package io.github.rhauswald.leanhttp.jdkhttpserver;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpsExchange;
 import io.github.rhauswald.leanhttp.Answer;
 import io.github.rhauswald.leanhttp.AnswerBody;
 import io.github.rhauswald.leanhttp.Headers;
@@ -14,6 +15,7 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /** Hands each exchange to the application and writes its answer. */
@@ -25,10 +27,13 @@ final class ExchangeHandler implements HttpHandler {
 
     private final RequestProcessor application;
     private final WritesCutOffAtTheClose streamedAnswers;
+    private final Optional<CertificateOfNewConnections> certificateOfNewConnections;
 
-    ExchangeHandler(RequestProcessor application, WritesCutOffAtTheClose streamedAnswers) {
+    ExchangeHandler(RequestProcessor application, WritesCutOffAtTheClose streamedAnswers,
+                    Optional<CertificateOfNewConnections> certificateOfNewConnections) {
         this.application = application;
         this.streamedAnswers = streamedAnswers;
+        this.certificateOfNewConnections = certificateOfNewConnections;
     }
 
     @Override
@@ -42,7 +47,7 @@ final class ExchangeHandler implements HttpHandler {
                     exchange.getResponseHeaders().put(name, values);
                 }
             });
-            if (restOfTheRequestStaysUnread(requestBody, answer)) {
+            if (restOfTheRequestStaysUnread(requestBody, answer) || showsACertificateThatChangedSince(exchange)) {
                 exchange.getResponseHeaders().set("Connection", "close");
             }
             long length = lengthToSend(answer, exchange.getRequestMethod());
@@ -55,6 +60,15 @@ final class ExchangeHandler implements HttpHandler {
         } catch (IOException | RuntimeException connectionBrokenOff) {
             // A broken-off writer was already reported by the application; closing the exchange is all that is left.
         }
+    }
+
+    /**
+     * Such a connection was made before the certificate changed; closed after the answer, its client connects
+     * anew and meets the new one.
+     */
+    private boolean showsACertificateThatChangedSince(HttpExchange exchange) {
+        return certificateOfNewConnections.isPresent() && exchange instanceof HttpsExchange overHttps
+                && !certificateOfNewConnections.get().isShownOnTheConnectionOf(overHttps.getSSLSession());
     }
 
     /** An answer held in memory has its moment to go out at the close; a stream may never end by itself. */
