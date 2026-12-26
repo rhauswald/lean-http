@@ -9,22 +9,28 @@ import io.github.rhauswald.leanhttp.server.RequestProcessor;
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Serves an application on the JDK's {@code com.sun.net.httpserver}, one virtual thread per request. To mount the
  * application on a server of your own, use {@link #handlerFor(RequestProcessor)}.
  */
 public final class JdkHttpServer implements AutoCloseable {
+    private static final int SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT = 1;
+
     private final HttpServer server;
     private final ExecutorService executor;
+    private final RequestsUnderWay requestsUnderWay = new RequestsUnderWay();
+    private final AtomicBoolean closingHasBegun = new AtomicBoolean();
 
     private JdkHttpServer(HttpServer server, RequestProcessor application) {
         this.server = server;
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         server.createContext("/", handlerFor(application));
-        server.setExecutor(executor);
+        server.setExecutor(requestsUnderWay.countingEachRequestStartedBy(executor));
         server.start();
     }
 
@@ -49,10 +55,33 @@ public final class JdkHttpServer implements AutoCloseable {
         return server.getAddress();
     }
 
+    /** Whether {@link #closeLettingRequestsFinish} or {@link #close()} was called: no new request is taken. */
+    public boolean closingHasBegun() {
+        return closingHasBegun.get();
+    }
+
+    /**
+     * Takes no new requests and waits until the application is done with every request under way, at most
+     * {@code longestWait}. Answers under way have about a second to go out; then their connections are closed,
+     * and what the application still writes fails with an {@code IOException}. Nothing is interrupted: a request
+     * the application is still working on goes on. Can be called again, to wait longer; {@link #close()} ends
+     * what is left at once.
+     *
+     * @return whether the application is done with every request
+     */
+    public boolean closeLettingRequestsFinish(Duration longestWait) {
+        if (closingHasBegun.compareAndSet(false, true)) {
+            server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT);
+        }
+        return requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait);
+    }
+
     /** Stops at once: open connections are closed, requests in progress break off. */
     @Override
     public void close() {
-        server.stop(0);
+        if (closingHasBegun.compareAndSet(false, true)) {
+            server.stop(0);
+        }
         executor.shutdownNow();
     }
 }

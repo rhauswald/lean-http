@@ -147,6 +147,9 @@ moved over one at a time, each bringing the conversions it already has.
   - Nothing of a request is left unread when its answer goes out, so that the next request on the same connection
     is not lost: this matters most for a request that is refused before its body is read (401, 403, 413). When
     more is left than is worth reading, the request is answered and its connection ends.
+  - Closing can wait for the requests under way: no new request is taken, and the close tells whether the
+    application is done with every one of them, so that what the application answers from (a database, files) can
+    be closed after it. Closing at once stays possible.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.
