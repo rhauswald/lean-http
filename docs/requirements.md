@@ -152,6 +152,10 @@ moved over one at a time, each bringing the conversions it already has.
     be closed after it. Closing at once stays possible.
   - A streamed answer whose client stopped reading does not hold a close: its write is ended. Nothing else the
     application does for a request is interrupted by a waiting close.
+  - The head of a request has a time limit, which covers the TLS handshake of a new connection, and the number
+    of unfinished heads is limited: when all places are taken, the oldest goes. Connections opened and left on
+    purpose cannot keep others out. Once the head is complete nothing limits the request: a slow upload and a
+    slowly read download go through. The limits apply unless others are given.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.

@@ -55,6 +55,11 @@ One line each: what, and why.
 - Both closes first cut off the writes of streamed answers: a thread inside such a write is interrupted, and a write begun later fails at once; the interrupt flag is cleared when the write ends. Why: over HTTPS the JDK's server closes a connection only after it got the lock a write to it holds, so a client that stopped reading would hold the close for good; and an interrupt must never land in what the application does between two writes.
 - Answers held in memory are not cut off. Why: they are the ones that can go out within the second the stop gives them.
 - A handler from `handlerFor` is never cut off. Why: the server it is mounted on is not lean-http's to close.
+- A request head that takes longer than `RequestHeadLimits.longestTimeForAHead` is cut off by interrupting its thread, which closes the connection under the read it waits in. Why: the JDK's server hands over one task per request as soon as its first byte arrived, and that task does the TLS handshake and reads the head before it calls the handler, so the time from the task's start to the handler is the head. The JDK's own `sun.net.httpserver.maxReqTime` would not do: it covers the body too, and it is one setting for the whole JVM.
+- When `mostUnfinishedHeadsAtOnce` heads are unfinished and one more begins, the oldest is cut off. Why: a person's request has its head complete within a moment, so the oldest unfinished heads are the ones sent slowly on purpose.
+- `startHttp` and `startHttps` without limits use `RequestHeadLimits.DEFAULT` (30 seconds, 50 heads), on plain HTTP too. Why: a server should be safe without being told; nobody can forget the limits.
+- A handler from `handlerFor` has no head limits. Why: they are set where the executor is, and that executor is the application's.
+- Connections that send nothing at all are left to the JDK's server, which closes them after its idle interval of 30 seconds; no test here covers that. Why: no task is handed over for them, so there is nothing for lean-http to cut off.
 - `JdkHttpServer.handlerFor(application)` gives the bare `HttpHandler`. Why: an application with its own `HttpServer` mounts it.
 - `InMemoryServer` writes the answer's body as a server would and can break off after n bytes (`sendBreakingOffAfter`). Why: R7's broken-off client is testable without a socket.
 

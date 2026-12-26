@@ -32,7 +32,8 @@ final class ExchangeHandler implements HttpHandler {
     }
 
     @Override
-    public void handle(HttpExchange exchange) {
+    public void handle(HttpExchange exchange) throws SlowRequestHeads.HeadWasCutOff {
+        SlowRequestHeads.requireTheHeadOnThisThreadInTime();
         try (exchange) {
             RequestBodyKnowingItsEnd requestBody = RequestBodyKnowingItsEnd.of(exchange);
             Answer answer = application.answerTo(received(exchange, requestBody));
