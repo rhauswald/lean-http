@@ -48,6 +48,21 @@
                             </includes>
                         </configuration>
                     </execution>
+                    <!-- With TLS sessions kept by the server, not handed to the client in a ticket: a ticket
+                         refuses another certificate by itself, a kept session is refused only because every
+                         certificate has a context, and so sessions, of its own. -->
+                    <execution>
+                        <id>tls-sessions-kept-by-the-server</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <argLine>-Djdk.tls.server.enableSessionTicketExtension=false</argLine>
+                            <includes>
+                                <include>**/CertificateChangedWhileTheServerRunsTest.java</include>
+                            </includes>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
         </plugins>

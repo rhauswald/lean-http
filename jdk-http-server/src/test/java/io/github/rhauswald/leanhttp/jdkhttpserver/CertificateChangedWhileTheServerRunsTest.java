@@ -24,6 +24,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.PrivateKey;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.HashMap;
@@ -114,14 +115,25 @@ class CertificateChangedWhileTheServerRunsTest {
             throws Exception {
         SSLContext trustingTheFirst = first.forAClientTrustingOnlyIt();
         X509Certificate shownBefore;
+        long firstSessionBegan;
+        long sessionOfTheNextConnectionBegan;
         try (Connection before = Connection.madeWith(trustingTheFirst, server.address().getPort())) {
             shownBefore = before.certificateShown();
+            firstSessionBegan = before.sessionBegan();
+            before.get("/state");
+        }
+        // Long enough that a session of its own would have begun at another time.
+        Thread.sleep(50);
+        try (Connection before = Connection.madeWith(trustingTheFirst, server.address().getPort())) {
+            sessionOfTheNextConnectionBegan = before.sessionBegan();
             before.get("/state");
         }
 
         server.changeCertificateForNewConnections(second.withItsKey());
 
         assertEquals(first.certificate(), shownBefore);
+        assertEquals(firstSessionBegan, sessionOfTheNextConnectionBegan,
+                "before the change a connection resumes the session of the one before it");
         assertThrows(SSLHandshakeException.class,
                 () -> Connection.madeWith(trustingTheFirst, server.address().getPort()),
                 "a client that trusts only the old certificate, and holds a session of it, no longer connects");
@@ -217,6 +229,54 @@ class CertificateChangedWhileTheServerRunsTest {
     }
 
     @Test
+    void r11_a_key_that_does_not_belong_to_its_certificate_is_refused_at_the_change_and_at_the_start()
+            throws Exception {
+        CertificateAndKey secondWithTheKeyOfTheFirst = CertificateAndKey.of(second.certificate(), first.key());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> server.changeCertificateForNewConnections(secondWithTheKeyOfTheFirst));
+        assertThrows(IllegalArgumentException.class, () -> JdkHttpServer.startHttps(application(),
+                ANY_FREE_LOOPBACK_PORT, secondWithTheKeyOfTheFirst));
+
+        try (Connection after = connectionTrustingOnly(first)) {
+            assertEquals(first.certificate(), after.certificateShown());
+            assertEquals(200, after.get("/state").status());
+        }
+    }
+
+    @Test
+    void r11_a_chain_of_two_is_shown_whole_with_the_servers_own_certificate_first() throws Exception {
+        CertificateAndKey chainOfTwo = second.withItsKeyAndACertificateIssuedBy(first);
+
+        server.changeCertificateForNewConnections(chainOfTwo);
+
+        try (Connection after = Connection.madeWith(
+                ThrowawayCertificate.forAClientTrustingOnly(chainOfTwo.serverCertificate()),
+                server.address().getPort())) {
+            assertEquals(List.<Certificate>copyOf(chainOfTwo.chain()), after.chainShown());
+            assertEquals(200, after.get("/state").status());
+        }
+    }
+
+    @Test
+    void r11_the_same_certificate_with_another_chain_is_a_change_too() throws Exception {
+        CertificateAndKey chainOfTwo = second.withItsKeyAndACertificateIssuedBy(first);
+        CertificateAndKey withoutItsIssuer = CertificateAndKey.of(chainOfTwo.serverCertificate(), second.key());
+        SSLContext trustingIt = ThrowawayCertificate.forAClientTrustingOnly(chainOfTwo.serverCertificate());
+        server.changeCertificateForNewConnections(withoutItsIssuer);
+        try (Connection before = Connection.madeWith(trustingIt, server.address().getPort())) {
+            HeadOfAnAnswer beforeTheChange = before.get("/state");
+
+            server.changeCertificateForNewConnections(chainOfTwo);
+            HeadOfAnAnswer next = before.get("/state");
+
+            assertFalse(beforeTheChange.closesTheConnection());
+            assertTrue(next.closesTheConnection());
+            before.awaitTheEndOfTheConnection();
+        }
+    }
+
+    @Test
     void r11_only_a_server_started_with_a_certificate_can_change_it() throws Exception {
         try (JdkHttpServer overPlainHttp = JdkHttpServer.startHttp(application(), ANY_FREE_LOOPBACK_PORT);
              JdkHttpServer withATlsContextOfItsOwn = JdkHttpServer.startHttps(application(),
@@ -273,6 +333,15 @@ class CertificateChangedWhileTheServerRunsTest {
 
         X509Certificate certificateShown() throws IOException {
             return (X509Certificate) socket.getSession().getPeerCertificates()[0];
+        }
+
+        List<Certificate> chainShown() throws IOException {
+            return List.of(socket.getSession().getPeerCertificates());
+        }
+
+        /** A connection that resumes a session has the time at which that session began. */
+        long sessionBegan() {
+            return socket.getSession().getCreationTime();
         }
 
         void send(String path) throws IOException {

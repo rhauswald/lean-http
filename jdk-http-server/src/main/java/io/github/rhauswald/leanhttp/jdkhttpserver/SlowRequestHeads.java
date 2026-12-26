@@ -1,6 +1,7 @@
 package io.github.rhauswald.leanhttp.jdkhttpserver;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.SequencedSet;
 import java.util.concurrent.RejectedExecutionException;
@@ -20,6 +21,7 @@ final class SlowRequestHeads implements AutoCloseable {
     private static final ScopedValue<UnfinishedHead> HEAD_OF_THE_REQUEST_ON_THIS_THREAD = ScopedValue.newInstance();
 
     private final RequestHeadLimits limits;
+    private final long nanosForAHead;
     private final ScheduledThreadPoolExecutor cutsOffHeadsWhoseTimeIsUp;
     private final SequencedSet<UnfinishedHead> unfinishedHeadsOldestFirst = new LinkedHashSet<>();
 
@@ -44,9 +46,19 @@ final class SlowRequestHeads implements AutoCloseable {
 
     SlowRequestHeads(RequestHeadLimits limits) {
         this.limits = limits;
+        this.nanosForAHead = inNanosAsFarAsTheyCount(limits.longestTimeForAHead());
         cutsOffHeadsWhoseTimeIsUp = new ScheduledThreadPoolExecutor(1,
                 Thread.ofPlatform().daemon().name("lean-http-cuts-off-slow-request-heads").factory());
         cutsOffHeadsWhoseTimeIsUp.setRemoveOnCancelPolicy(true);
+    }
+
+    /** A time longer than 292 years is one of 292 years. */
+    private static long inNanosAsFarAsTheyCount(Duration time) {
+        try {
+            return time.toNanos();
+        } catch (ArithmeticException moreThanALongHolds) {
+            return Long.MAX_VALUE;
+        }
     }
 
     /** The task of a request as the JDK's server hands it over, with its head watched while the task runs. */
@@ -98,7 +110,7 @@ final class SlowRequestHeads implements AutoCloseable {
         }
         UnfinishedHead head = new UnfinishedHead(this, Thread.currentThread());
         head.cutOffWhenItsTimeIsUp = cutsOffHeadsWhoseTimeIsUp.schedule(() -> cutOffIfStillUnfinished(head),
-                limits.longestTimeForAHead().toNanos(), TimeUnit.NANOSECONDS);
+                nanosForAHead, TimeUnit.NANOSECONDS);
         unfinishedHeadsOldestFirst.add(head);
         return head;
     }

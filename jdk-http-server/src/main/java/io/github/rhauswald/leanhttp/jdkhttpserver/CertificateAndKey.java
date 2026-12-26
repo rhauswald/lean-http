@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * What an HTTPS server shows: its certificate with the private key it belongs to.
+ * What an HTTPS server shows: its certificate with the private key it belongs to. The key must be one that can
+ * be put into a key store; for a key that never leaves its hardware, start the server with an {@code SSLContext}.
  *
  * @param chain the server's own certificate first, then the certificates that vouch for it, each for the one
  *              before; a self-signed certificate is a chain of one

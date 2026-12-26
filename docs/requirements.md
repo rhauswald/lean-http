@@ -144,22 +144,31 @@ moved over one at a time, each bringing the conversions it already has.
 - The core defines the small interface a server must fill: hand over a received request (method, path, query,
   headers, body stream, the sender's address) and take an answer (status, headers, body or stream).
 - **`jdk-http-server`**: an adapter to the JDK's built-in `com.sun.net.httpserver`, HTTP and HTTPS.
-  - Nothing of a request is left unread when its answer goes out, so that the next request on the same connection
-    is not lost: this matters most for a request that is refused before its body is read (401, 403, 413). When
-    more is left than is worth reading, the request is answered and its connection ends.
-  - Closing can wait for the requests under way: no new request is taken, and the close tells whether the
-    application is done with every one of them, so that what the application answers from (a database, files) can
-    be closed after it. Closing at once stays possible.
-  - A streamed answer whose client stopped reading does not hold a close: its write is ended. Nothing else the
-    application does for a request is interrupted by a waiting close.
+  - An answer does not wait for the rest of its request: a request refused before its body is read (401, 403,
+    413) is answered at once, also when its client has stopped sending. When a part of the request is still
+    unread as the answer goes out, the connection ends after the answer, so that no next request is sent on a
+    connection that could lose it. A body that arrived together with its head costs no connection.
+  - Closing can wait for the requests under way, exactly as long as it is told to. From its start no request
+    reaches the application any more, on a new connection or an open one. The close tells whether the application
+    is done with every request, so that what the application answers from (a database, files) can be closed after
+    it. Closing at once stays possible.
+  - A client that stopped reading its answer does not hold a close, whatever the answer is: a stream, a body
+    held in memory, a head. A waiting close ends such a write once the second for the answers is over; an answer
+    that goes out within the second arrives whole. Closing at once ends it at once. Nothing else the application
+    does for a request is interrupted by a waiting close.
   - The head of a request has a time limit, which covers the TLS handshake of a new connection, and the number
-    of unfinished heads is limited: when all places are taken, the oldest goes. Connections opened and left on
-    purpose cannot keep others out. Once the head is complete nothing limits the request: a slow upload and a
-    slowly read download go through. The limits apply unless others are given.
+    of unfinished heads is limited: when all places are taken, the oldest goes. So connections that send their
+    head slowly, or never finish it, are closed, and never hold more than the places there are. Once the head is
+    complete nothing limits the request: a slow upload and a slowly read download go through. The limits apply
+    unless others are given.
+  - Not covered by these limits: whoever opens more connections than there are places, in less time than a head
+    takes to arrive, pushes other requests out; and connections that send nothing at all, which the JDK's server
+    closes after 30 to 40 seconds without limiting their number.
   - An HTTPS server started with a certificate and its key can be given a new certificate while it runs. Every
     connection made from then on shows the new one, and none of them can resume a TLS session of the old one. A
     connection made before keeps the old certificate: what is under way on it is answered on it, and it is closed
-    after its next answer, so that its client connects anew. No request is lost to the change.
+    after its next answer, so that its client connects anew. A certificate and key that do not work together are
+    refused, at the start and at a change, and the old certificate stays.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.
