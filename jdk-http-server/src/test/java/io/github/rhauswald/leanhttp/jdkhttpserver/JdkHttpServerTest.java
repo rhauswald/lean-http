@@ -29,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What only a real socket shows: streams in both directions, a client that breaks off, the size cap. */
 class JdkHttpServerTest {
     private static final int SIXTEEN_MEGABYTES = 16 * 1024 * 1024;
+    private static final int MOST_BYTES_OF_THE_HEAD = 1000;
+    /** The length of the chunk as four hexadecimal digits, and a line end before and after its bytes. */
+    private static final int BYTES_FRAMING_A_CHUNK = 8;
     private static final InetSocketAddress ANY_FREE_LOOPBACK_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
@@ -154,7 +157,12 @@ class JdkHttpServerTest {
         }
 
         long writtenByTheServer = writtenWhenBrokenOff.get(30, TimeUnit.SECONDS);
-        assertTrue(writtenByTheServer >= receivedByTheClient - 1000,
+        // The client also counts the head of the answer and the frame around each chunk, and it may hold a part of
+        // the chunk whose write had not returned when the connection broke.
+        long chunksReceived = receivedByTheClient / Transfers.CHUNK + 1;
+        long notCountedByTheWriter = MOST_BYTES_OF_THE_HEAD + chunksReceived * BYTES_FRAMING_A_CHUNK
+                + Transfers.CHUNK;
+        assertTrue(writtenByTheServer >= receivedByTheClient - notCountedByTheWriter,
                 writtenByTheServer + " written, " + receivedByTheClient + " received");
         Failure failure = reported.get(30, TimeUnit.SECONDS);
         assertEquals(Failure.Kind.WHILE_WRITING_ANSWER, failure.kind());
