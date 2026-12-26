@@ -144,9 +144,10 @@ moved over one at a time, each bringing the conversions it already has.
 - The core defines the small interface a server must fill: hand over a received request (method, path, query,
   headers, body stream, the sender's address) and take an answer (status, headers, body or stream).
 - **`jdk-http-server`**: an adapter to the JDK's built-in `com.sun.net.httpserver`, HTTP and HTTPS.
-  - Nothing of a request is left unread when its answer goes out, so that the next request on the same connection
-    is not lost: this matters most for a request that is refused before its body is read (401, 403, 413). When
-    more is left than is worth reading, the request is answered and its connection ends.
+  - An answer does not wait for the rest of its request: a request refused before its body is read (401, 403,
+    413) is answered at once, also when its client has stopped sending. When a part of the request is still
+    unread as the answer goes out, the connection ends after the answer, so that no next request is sent on a
+    connection that could lose it. A body that arrived together with its head costs no connection.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.
