@@ -39,7 +39,9 @@ class SlowRequestHeadsTest {
     private static final int PIECES_OF_A_BODY_SENT_SLOWLY = 8;
     private static final byte[] BEGINNING_OF_A_TLS_HANDSHAKE_THAT_GOES_ON_FOR_512_BYTES =
             {0x16, 0x03, 0x01, 0x02, 0x00, 0x01};
-    private static final byte[] DOWNLOAD = bytesNumbered(2 * 1024 * 1024);
+    /** More than the buffers on the way to a client hold, so that its writer waits for a client that reads slowly. */
+    private static final byte[] DOWNLOAD = bytesNumbered(32 * 1024 * 1024);
+    private static final int REQUESTS_SENT_AT_THE_SAME_MOMENT = 200;
     private static final int BYTES_PER_PIECE_OF_THE_DOWNLOAD = 16 * 1024;
     private static final InetSocketAddress ANY_FREE_LOOPBACK_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
@@ -230,9 +232,51 @@ class SlowRequestHeadsTest {
     }
 
     @Test
+    void r11_a_server_started_without_limits_answers_two_hundred_requests_whose_heads_arrive_at_the_same_moment()
+            throws Exception {
+        server = JdkHttpServer.startHttps(application(), ANY_FREE_LOOPBACK_PORT, certificate.forTheServer());
+        for (int i = 0; i < REQUESTS_SENT_AT_THE_SAME_MOMENT; i++) {
+            SlowPeer halfAHead = SlowPeer.connectedOverTlsTo(server, trustingTheServer);
+            halfAHead.send("GET /state HTTP/1.1\r\nHo");
+            slowPeers.add(halfAHead);
+        }
+
+        for (SlowPeer withTheRestOfItsHead : slowPeers) {
+            withTheRestOfItsHead.send("st: test\r\n\r\n");
+        }
+
+        for (SlowPeer answered : slowPeers) {
+            assertEquals("HTTP/1.1 200 OK", answered.statusLineOfTheAnswer());
+        }
+    }
+
+    @Test
+    void r11_a_server_started_without_limits_has_the_default_ones_and_no_server_starts_without_any()
+            throws Exception {
+        try (JdkHttpServer overHttp = JdkHttpServer.startHttp(application(), ANY_FREE_LOOPBACK_PORT);
+             JdkHttpServer overHttps = JdkHttpServer.startHttps(application(), ANY_FREE_LOOPBACK_PORT,
+                     certificate.forTheServer())) {
+            assertEquals(RequestHeadLimits.DEFAULT, overHttp.limitsOnRequestHeads());
+            assertEquals(RequestHeadLimits.DEFAULT, overHttps.limitsOnRequestHeads());
+        }
+        assertThrows(NullPointerException.class,
+                () -> JdkHttpServer.startHttp(application(), ANY_FREE_LOOPBACK_PORT, null));
+        assertThrows(NullPointerException.class,
+                () -> JdkHttpServer.startHttps(application(), ANY_FREE_LOOPBACK_PORT, certificate.forTheServer(),
+                        null));
+    }
+
+    @Test
+    void r11_a_time_for_a_head_too_long_to_count_limits_nothing() throws Exception {
+        startHttps(new RequestHeadLimits(Duration.ofSeconds(Long.MAX_VALUE), 50));
+
+        assertEquals(200, statusOfAGetOf("/state"));
+    }
+
+    @Test
     void r11_limits_must_allow_some_time_and_at_least_one_head() {
         assertEquals(Duration.ofSeconds(30), RequestHeadLimits.DEFAULT.longestTimeForAHead());
-        assertEquals(50, RequestHeadLimits.DEFAULT.mostUnfinishedHeadsAtOnce());
+        assertEquals(1000, RequestHeadLimits.DEFAULT.mostUnfinishedHeadsAtOnce());
         assertThrows(IllegalArgumentException.class,
                 () -> new RequestHeadLimits(Duration.ZERO, 50));
         assertThrows(IllegalArgumentException.class,

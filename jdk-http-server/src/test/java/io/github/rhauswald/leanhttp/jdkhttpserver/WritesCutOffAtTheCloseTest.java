@@ -2,6 +2,7 @@ package io.github.rhauswald.leanhttp.jdkhttpserver;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
@@ -77,6 +78,52 @@ class WritesCutOffAtTheCloseTest {
         writes.cutOffEveryWrite();
 
         assertEquals("cut off, interrupted afterwards: false", seen.get(20, TimeUnit.SECONDS));
+        answering.join();
+    }
+
+    @Test
+    void r11_an_interrupt_the_application_gave_its_own_thread_is_left_alone_while_nothing_is_cut_off()
+            throws Exception {
+        WritesCutOffAtTheClose writes = new WritesCutOffAtTheClose();
+        ByteArrayOutputStream connection = new ByteArrayOutputStream();
+        OutputStream body = writes.cutOffAtTheClose(connection);
+        CompletableFuture<String> seen = new CompletableFuture<>();
+
+        Thread answering = Thread.ofVirtual().start(() -> {
+            try {
+                Thread.currentThread().interrupt();
+                body.write(new byte[10]);
+                seen.complete("written, interrupted afterwards: " + Thread.currentThread().isInterrupted());
+            } catch (IOException unexpected) {
+                seen.completeExceptionally(unexpected);
+            }
+        });
+
+        assertEquals("written, interrupted afterwards: true", seen.get(20, TimeUnit.SECONDS));
+        assertEquals(10, connection.size());
+        answering.join();
+    }
+
+    @Test
+    void r11_a_cut_off_write_keeps_the_interrupt_the_application_gave_its_own_thread_before() throws Exception {
+        WritesCutOffAtTheClose writes = new WritesCutOffAtTheClose();
+        OutputStream body = writes.cutOffAtTheClose(new ByteArrayOutputStream());
+        CompletableFuture<String> seen = new CompletableFuture<>();
+        writes.cutOffEveryWrite();
+
+        Thread answering = Thread.ofVirtual().start(() -> {
+            try {
+                Thread.currentThread().interrupt();
+                body.write(new byte[10]);
+                seen.complete("written");
+            } catch (InterruptedIOException cutOff) {
+                seen.complete("cut off, interrupted afterwards: " + Thread.currentThread().isInterrupted());
+            } catch (IOException unexpected) {
+                seen.completeExceptionally(unexpected);
+            }
+        });
+
+        assertEquals("cut off, interrupted afterwards: true", seen.get(20, TimeUnit.SECONDS));
         answering.join();
     }
 

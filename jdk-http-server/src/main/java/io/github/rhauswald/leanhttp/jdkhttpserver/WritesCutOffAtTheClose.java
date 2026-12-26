@@ -8,45 +8,71 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Ends the writes of streamed answers when the server closes. Over HTTPS the JDK's server closes a connection
- * only after it got the lock that a write to that connection holds, on the thread that asked for the stop; a
- * client that stopped reading a long answer would hold the close for good. A thread is interrupted only while it
- * is inside a write to the network, which closes the connection under the write; never while the application does
- * anything else, such as reading a database or a file.
+ * Ends the writes of answers to the network when the server closes: the head, a body held in memory, a stream.
+ * Over HTTPS the JDK's server closes a connection only after it got the lock that a write to that connection
+ * holds; a client that stopped reading a long answer would hold the close for good. A thread is interrupted only
+ * while it is inside a write to the network, which closes the connection under the write; never while the
+ * application does anything else, such as reading a database or a file.
  */
 final class WritesCutOffAtTheClose {
+    /** The threads inside a write now, and those among them that were interrupted here. */
     private final Set<Thread> threadsWritingNow = new HashSet<>();
-    private boolean closing;
+    private final Set<Thread> threadsCutOff = new HashSet<>();
+    private boolean cutsOffEveryWrite;
 
+    interface WriteToTheNetwork {
+        void run() throws IOException;
+    }
+
+    /** Every write under way is ended, and every write begun later ends at once. */
     synchronized void cutOffEveryWrite() {
-        closing = true;
-        threadsWritingNow.forEach(Thread::interrupt);
+        cutsOffEveryWrite = true;
+        threadsWritingNow.forEach(this::cutOff);
+    }
+
+    void cutOffAtTheClose(WriteToTheNetwork write) throws IOException {
+        boolean interruptedByTheApplicationBefore = writingBegins();
+        try {
+            write.run();
+        } finally {
+            writingEnded(interruptedByTheApplicationBefore);
+        }
     }
 
     OutputStream cutOffAtTheClose(OutputStream body) {
         return new BodyCutOffAtTheClose(body);
     }
 
-    /**
-     * Once the server closes, a write closes its connection at once instead of waiting for the client; so does
-     * the end of the answer that closing the body writes.
-     */
-    private synchronized void writingBegins() {
-        threadsWritingNow.add(Thread.currentThread());
-        if (closing) {
-            Thread.currentThread().interrupt();
+    private synchronized boolean writingBegins() {
+        Thread writing = Thread.currentThread();
+        boolean interruptedByTheApplicationBefore = writing.isInterrupted();
+        threadsWritingNow.add(writing);
+        if (cutsOffEveryWrite) {
+            cutOff(writing);
         }
+        return interruptedByTheApplicationBefore;
+    }
+
+    private void cutOff(Thread writing) {
+        threadsCutOff.add(writing);
+        writing.interrupt();
     }
 
     /**
-     * An interrupt can arrive just after the write returned; once the thread is no longer listed none can, so the
-     * flag is cleared here and nothing after the write meets it.
+     * An interrupt from here can arrive just after the write returned; once the thread is no longer listed none
+     * can, so the flag is cleared here and nothing after the write meets it. An interrupt the application gave
+     * its own thread is not from here: it stays, and without a cut-off nothing is thrown for it.
      */
-    private void writingEnded() throws IOException {
+    private void writingEnded(boolean interruptedByTheApplicationBefore) throws IOException {
+        boolean cutOff;
         synchronized (this) {
             threadsWritingNow.remove(Thread.currentThread());
+            cutOff = threadsCutOff.remove(Thread.currentThread());
         }
-        if (Thread.interrupted()) {
+        if (cutOff) {
+            if (!interruptedByTheApplicationBefore) {
+                Thread.interrupted();
+            }
             throw new InterruptedIOException("the server closes");
         }
     }
@@ -64,32 +90,18 @@ final class WritesCutOffAtTheClose {
 
         @Override
         public void write(byte[] bytes, int offset, int length) throws IOException {
-            writingBegins();
-            try {
-                out.write(bytes, offset, length);
-            } finally {
-                writingEnded();
-            }
+            cutOffAtTheClose(() -> out.write(bytes, offset, length));
         }
 
         @Override
         public void flush() throws IOException {
-            writingBegins();
-            try {
-                out.flush();
-            } finally {
-                writingEnded();
-            }
+            cutOffAtTheClose(() -> out.flush());
         }
 
+        /** Writes the end of the answer. */
         @Override
         public void close() throws IOException {
-            writingBegins();
-            try {
-                out.close();
-            } finally {
-                writingEnded();
-            }
+            cutOffAtTheClose(() -> out.close());
         }
     }
 }
