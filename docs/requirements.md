@@ -148,9 +148,10 @@ moved over one at a time, each bringing the conversions it already has.
     413) is answered at once, also when its client has stopped sending. When a part of the request is still
     unread as the answer goes out, the connection ends after the answer, so that no next request is sent on a
     connection that could lose it. A body that arrived together with its head costs no connection.
-  - Closing can wait for the requests under way: no new request is taken, and the close tells whether the
-    application is done with every one of them, so that what the application answers from (a database, files) can
-    be closed after it. Closing at once stays possible.
+  - Closing can wait for the requests under way, exactly as long as it is told to. From its start no request
+    reaches the application any more, on a new connection or an open one. The close tells whether the application
+    is done with every request, so that what the application answers from (a database, files) can be closed after
+    it. Closing at once stays possible.
 - **`in-memory`**: no socket. A test hands a request to the configured framework and gets the answer, through
   exactly the processing of section 2.
 - An application with its own listener writes its own adapter; that must be a small piece of code.

@@ -25,6 +25,7 @@ public final class JdkHttpServer implements AutoCloseable {
     private final ExecutorService executor;
     private final RequestsUnderWay requestsUnderWay = new RequestsUnderWay();
     private final AtomicBoolean closingHasBegun = new AtomicBoolean();
+    private final AtomicBoolean everyConnectionIsClosed = new AtomicBoolean();
 
     private JdkHttpServer(HttpServer server, RequestProcessor application) {
         this.server = server;
@@ -55,33 +56,62 @@ public final class JdkHttpServer implements AutoCloseable {
         return server.getAddress();
     }
 
-    /** Whether {@link #closeLettingRequestsFinish} or {@link #close()} was called: no new request is taken. */
+    /**
+     * Whether {@link #closeLettingRequestsFinish} or {@link #close()} was called. From then on no request reaches
+     * the application: no new connection is taken, and a request that arrives on an open one has its connection
+     * closed without an answer.
+     */
     public boolean closingHasBegun() {
         return closingHasBegun.get();
     }
 
     /**
      * Takes no new requests and waits until the application is done with every request under way, at most
-     * {@code longestWait}. Answers under way have about a second to go out; then their connections are closed,
-     * and what the application still writes fails with an {@code IOException}. Nothing is interrupted: a request
-     * the application is still working on goes on. Can be called again, to wait longer; {@link #close()} ends
-     * what is left at once.
+     * {@code longestWait}. Meanwhile answers under way have about a second to go out; then their connections are
+     * closed, and what the application still writes fails with an {@code IOException}. Nothing is interrupted: a
+     * request the application is still working on goes on. Can be called again, to wait longer;
+     * {@link #close()} ends what is left at once.
      *
-     * @return whether the application is done with every request
+     * <p>An interrupt ends the wait, and the thread stays interrupted; the second for the answers goes on.
+     *
+     * @return whether the application is done with every request; it is not called again then
      */
     public boolean closeLettingRequestsFinish(Duration longestWait) {
         if (closingHasBegun.compareAndSet(false, true)) {
-            server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT);
+            requestsUnderWay.takeNoMore();
+            // On a thread of its own: the JDK's stop takes its second whoever waits, and an interrupt of its
+            // caller would end that second early and be lost.
+            Thread.ofVirtual().name("lean-http-gives-answers-their-second")
+                    .start(() -> server.stop(SECONDS_ANSWERS_UNDER_WAY_HAVE_TO_GO_OUT));
         }
-        return requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait);
+        if (!requestsUnderWay.noneLeftAfterWaitingAtMost(longestWait)) {
+            return false;
+        }
+        closeEveryConnection();
+        return true;
     }
 
     /** Stops at once: open connections are closed, requests in progress break off. */
     @Override
     public void close() {
-        if (closingHasBegun.compareAndSet(false, true)) {
-            server.stop(0);
-        }
+        closingHasBegun.set(true);
+        requestsUnderWay.takeNoMore();
+        closeEveryConnection();
         executor.shutdownNow();
+    }
+
+    /** Also while the JDK's server gives answers their second: that second ends here. */
+    private void closeEveryConnection() {
+        if (everyConnectionIsClosed.compareAndSet(false, true)) {
+            // The JDK's stop loses an interrupt of its caller.
+            boolean interrupted = Thread.interrupted();
+            try {
+                server.stop(0);
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 }
